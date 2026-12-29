@@ -1019,4 +1019,11 @@ inline constexpr const wchar_t* words[][LangCount]={
     {L"По региону: ",L"За регіоном: ",L"Nach Region: ",L"By region: ",L"Podľa regiónu: ",L"按地区："},
     {L"Добро пожаловать в MacDesktop",L"Ласкаво просимо до MacDesktop",L"Willkommen bei MacDesktop",L"Welcome to MacDesktop",L"Vitajte v MacDesktope",L"欢迎使用 MacDesktop"},
     {L"Показать «hello»",L"Показати «hello»",L"„hello“ zeigen",L"Show “hello”",L"Ukázať „hello“",L"显示“hello”"},
+    {L"Виджеты бледнеют за окном",L"Віджети бліднуть за вікном",L"Widgets hinter Fenstern blass",L"Fade widgets behind windows",L"Widgety za oknami vyblednú",L"小组件在窗口后变淡"},
+    {L"Стопка виджетов",L"Стос віджетів",L"Widget-Stapel",L"Widget stack",L"Kôpka widgetov",L"小组件叠放"},
+    {L"Блик идёт за курсором",L"Відблиск іде за курсором",L"Glanz folgt dem Zeiger",L"Glint follows the pointer",L"Odlesk nasleduje kurzor",L"高光跟随指针"},
+    {L"Виджеты и стекло",L"Віджети та скло",L"Widgets und Glas",L"Widgets and glass",L"Widgety a sklo",L"小组件与玻璃"},
+    {L"Стопка: виджеты на одном месте. Их листает колёсико, а добавляет правая кнопка на виджете.",L"Стос: віджети на одному місці. Їх гортає коліщатко, а додає права кнопка на віджеті.",L"Stapel: Widgets an einer Stelle. Das Mausrad blättert, ein Rechtsklick auf ein Widget fügt es hinzu.",L"Stack: widgets in one place. The wheel turns them over, a right click on a widget adds it.",L"Kôpka: widgety na jednom mieste. Listuje ich koliesko, pridáva pravý klik na widget.",L"叠放：多个小组件在同一位置。滚轮翻动，右键单击小组件可添加。"},
+    {L"Убрать из стопки",L"Прибрати зі стосу",L"Aus dem Stapel nehmen",L"Remove from stack",L"Odobrať z kôpky",L"从叠放中移除"},
+    {L"Положить в стопку",L"Покласти у стос",L"Auf den Stapel legen",L"Add to stack",L"Pridať na kôpku",L"添加到叠放"},
 };

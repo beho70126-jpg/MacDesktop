@@ -262,6 +262,31 @@ static void run(){
         canLeaveOut=windowsBuild()>=19041;deskFront=wasFront;DestroyWindow(dock);dock=nullptr;
         puts("PASS old Windows: glass shows our own background or stays plain");
     }
+    {
+        // Behind a window the widgets are pale, under the pointer and on the desktop bright.
+        deskChosen=false;calmCards();pump(400);assert(cards[0].quiet.value(motion::now())==1&&!cards[0].faint);
+        cards[0].lift(true);calmCards();pump(400);assert(cards[0].quiet.value(motion::now())==0&&cards[1].quiet.to==1);cards[0].lift(false);
+        deskChosen=true;calmCards();pump(400);assert(cards[1].quiet.value(motion::now())==0);
+        // The stack turns over under the wheel.
+        const bool made=!dock;if(made)dock=layer(L"Test Dock");
+        prefs.on[StackCards]=true;for(int i=0;i<2;i++){cards[i].aim(i==0,0);cards[i].present(motion::now());}
+        assert(IsWindowVisible(widgets[0])&&!IsWindowVisible(widgets[1]));
+        SendMessageW(widgets[0],WM_MOUSEWHEEL,MAKEWPARAM(0,-120),0);pump(500);assert(stackTop()==WeatherW&&!IsWindowVisible(widgets[0])&&IsWindowVisible(widgets[1]));
+        SendMessageW(widgets[1],WM_MOUSEWHEEL,MAKEWPARAM(0,120),0);pump(500);assert(stackTop()==MonthW&&IsWindowVisible(widgets[0]));
+        KillTimer(dock,22);prefs.on[StackCards]=false;prefs.stackTop=0;if(made){DestroyWindow(dock);dock=nullptr;}
+        puts("PASS pale widgets and the stack under the wheel");
+    }
+    {
+        // The player covers the screen, hides the bar and goes away with Esc and with its button.
+        const bool made=!dock;if(made)dock=layer(L"Test Dock");
+        const bool wasFull=full;
+        showPlayer();pump(500);assert(IsWindowVisible(playerWindow)&&!barLayer.wanted&&!IsWindowVisible(island)&&playerLayer.image->width==sw);
+        updateWindows();assert(full==wasFull);
+        SendMessageW(playerWindow,WM_KEYDOWN,VK_ESCAPE,0);pump(500);assert(!IsWindowVisible(playerWindow)&&!playerLayer.image&&stage.mist.empty());
+        showPlayer();pump(400);const float k=min(sw/1200.f,sh/800.f);click(playerWindow,int(sw-44*k),int(44*k));pump(500);assert(!IsWindowVisible(playerWindow));
+        KillTimer(dock,15);barLayer.aim(true,0);barLayer.present(motion::now());if(made){DestroyWindow(dock);dock=nullptr;}
+        puts("PASS full-screen player opens, hides the bar and closes");
+    }
     puts("PASS native controls, timer preset, expand, pause, reset and Esc");
     for(int n=0;n<30;++n){
         showQuick(true);SendMessageW(popup,WM_KEYDOWN,VK_ESCAPE,0);

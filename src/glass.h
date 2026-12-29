@@ -73,6 +73,30 @@ struct GlassMath {
         try{for(int i=1;i<parts;i++){int to=h*i/parts;team.emplace_back(work,from,to);from=to;}}catch(const system_error&){}
         work(from,h);for(auto& t:team)t.join();
     }
+    // How deep a point lies under the edge, and which way the edge looks. ax and ay count from the centre of the corner.
+    static float depth(float ax,float ay,float r,bool round,float& nx,float& ny){
+        nx=ny=0;
+        if(ax>0&&ay>0){
+            if(round){float len=sqrtf(ax*ax+ay*ay);nx=ax/len;ny=ay/len;return r-len;}
+            float len=powf(powf(ax,2.5f)+powf(ay,2.5f),.4f);nx=powf(ax/len,1.5f);ny=powf(ay/len,1.5f);float g=sqrtf(nx*nx+ny*ny);nx/=g;ny/=g;return (r-len)/g;
+        }
+        if(ax>ay){nx=1;return r-ax;}
+        ny=1;return r-ay;
+    }
+    // The light of the pointer on the rim: premultiplied white for the part {x,y,w,h} of a plate of W by H.
+    static void glint(vector<uint32_t>& out,int x,int y,int w,int h,int W,int H,float r,float lx,float ly,float power,float k){
+        out.assign(size_t(w)*h,0);r=min(r,min(W,H)/2.f);
+        const float hw=W/2.f,hh=H/2.f,reach=170*k,band=min(15*k,min(hw,hh)),line=max(1.f,1.15f*k);const bool round=r>min(hw,hh)*.9f;
+        for(int j=0;j<h;j++)for(int i=0;i<w;i++){
+            const float px=x+i+.5f,py=y+j+.5f,ax=abs(px-hw)-(hw-r),ay=abs(py-hh)-(hh-r);
+            if(max(ax,ay)<r-band)continue;
+            float f=1-((px-lx)*(px-lx)+(py-ly)*(py-ly))/(reach*reach);if(f<=0)continue;
+            float nx,ny;const float d=depth(ax,ay,r,round,nx,ny);if(d>=band||d<=-.5f)continue;
+            const float q=1-max(d,0.f)/band,edge=clamp(1-(d-line*.6f)/line,0.f,1.f);
+            const float a=min(.92f,power*f*f*(.80f*edge+.30f*q*q*q))*clamp(d+.5f,0.f,1.f);
+            out[size_t(j)*w+i]=uint32_t(a*255+.5f)*0x01010101u;
+        }
+    }
     // Premultiplied pixels of a rounded plate. x and y are its place on the screen.
     static void plate(vector<uint32_t>& out,Shot* from,int x,int y,int w,int h,float r,const Look& look,float k){
         out.assign(size_t(w)*h,0);r=min(r,min(w,h)/2.f);
@@ -101,12 +125,7 @@ struct GlassMath {
         };
         rows(w,h,[&](int top,int end){for(int j=top;j<end;j++)for(int i=0;i<w;i++){
             const float px=i+.5f-hw,py=j+.5f-hh,ax=abs(px)-(hw-r),ay=abs(py)-(hh-r);
-            float nx=0,ny=0,d;
-            if(ax>0&&ay>0){
-                if(round){float len=sqrtf(ax*ax+ay*ay);d=r-len;nx=ax/len;ny=ay/len;}
-                else{float len=powf(powf(ax,2.5f)+powf(ay,2.5f),.4f);nx=powf(ax/len,1.5f);ny=powf(ay/len,1.5f);float g=sqrtf(nx*nx+ny*ny);d=(r-len)/g;nx/=g;ny/=g;}
-            }
-            else if(ax>ay){d=r-ax;nx=1;}else{d=r-ay;ny=1;}
+            float nx,ny;const float d=depth(ax,ay,r,round,nx,ny);
             if(px<0)nx=-nx;
             if(py<0)ny=-ny;
             const float cover=clamp(d+.5f,0.f,1.f);if(cover<=0)continue;
@@ -195,6 +214,21 @@ static ID2D1Bitmap* pane(Canvas& c,int x,int y,int w,int h,float r,const Look& l
     }
     return it->second;
 }
+// The first plate of a drawing catches the light of the pointer. Under the contents, so that icons stay clean.
+static void catchLight(Canvas& c,int x,int y,int w,int h,float r){
+    if(c.plate.w>0)return;
+    c.plate={float(x),float(y),float(w),float(h)};
+    const auto& l=c.light;if(l.power<.01f)return;
+    const float reach=170*l.unit;
+    const int a=max(x,int(l.x-reach)),b=max(y,int(l.y-reach)),W=min(x+w,int(l.x+reach)+1)-a,H=min(y+h,int(l.y+reach)+1)-b;
+    if(W<1||H<1)return;
+    static vector<uint32_t> px;GlassMath::glint(px,a-x,b-y,W,H,w,h,r,l.x-x,l.y-y,l.power,l.unit);
+    ID2D1Bitmap* image=nullptr;auto format=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+    if(FAILED(c.rt->CreateBitmap(D2D1::SizeU(W,H),px.data(),W*4,format,&image)))return;
+    Matrix m;c.rt->GetTransform(&m);c.rt->SetTransform(Matrix::Identity());
+    c.rt->DrawBitmap(image,D2D1::RectF(a,b,a+W,b+H),1,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    c.rt->SetTransform(m);drop(image);
+}
 // A plate of glass in the canvas. Without a picture behind it stays half transparent.
 static void glassPlate(Canvas& c,Box b,float r,const Look& look){
     Matrix m;c.rt->GetTransform(&m);
@@ -203,7 +237,7 @@ static void glassPlate(Canvas& c,Box b,float r,const Look& look){
     auto image=pane(c,x,y,w,h,r*k,look,k);if(!image)return;
     c.rt->SetTransform(Matrix::Identity());
     c.rt->DrawBitmap(image,D2D1::RectF(x,y,x+w,y+h),1,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-    c.rt->SetTransform(m);
+    c.rt->SetTransform(m);catchLight(c,x,y,w,h,r*k);
 }
 // The same plate made longer: the round ends keep their shape.
 static void stretchPlate(Canvas& c,Box b,float r,const Look& look,Box rest){
@@ -216,4 +250,5 @@ static void stretchPlate(Canvas& c,Box b,float r,const Look& look,Box rest){
         auto part=[&](float a,float z,float ox,float oy,float side){return tall?D2D1::RectF(ox,oy+a,ox+side,oy+z):D2D1::RectF(ox+a,oy,ox+z,oy+side);};
         c.rt->DrawBitmap(image,part(d0,d1,b.x,b.y,tall?w:h),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,part(s0,s1,0,0,tall?w:h));
     }
+    catchLight(c,lround(b.x+m._31),lround(b.y+m._32),lround(b.w),lround(b.h),r);
 }

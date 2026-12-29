@@ -2,6 +2,15 @@
 #include "motion.h"
 
 namespace motion {
+// Takes the colour and a part of the strength out of a picture. q: 0 as it is, 1 quite pale.
+inline void pale(DWORD* to,const DWORD* from,size_t n,float q){
+    const unsigned gray=unsigned(218*q),left=unsigned(256*(1-.36f*q));
+    for(size_t i=0;i<n;i++){
+        const unsigned p=from[i],b=p&255,g=p>>8&255,r=p>>16&255,y=(29*b+150*g+77*r)>>8;
+        auto part=[&](unsigned v){return ((v*(256-gray)+y*gray)>>8)*left>>8;};
+        to[i]=part(b)|part(g)<<8|part(r)<<16|((p>>24)*left>>8)<<24;
+    }
+}
 // A layer keeps its last drawing while it travels. Only redraw its vector content
 // when the content actually changes, not on every move or opacity update.
 struct Layer {
@@ -9,7 +18,7 @@ struct Layer {
     int x=0,y=0;
     float dx=0,dy=0;
     bool wanted=false,dirty=false;
-    Tween reveal,raise,fade,travelX,travelY;
+    Tween reveal,raise,fade,travelX,travelY,quiet; // quiet: stands pale behind the windows
     void moveTo(int left,int top,double t,int delay){
         int ox=x+lround(travelX.value(t)),oy=y+lround(travelY.value(t));
         x=left;y=top;
@@ -22,7 +31,7 @@ struct Layer {
         x+=lround(travelX.value(t));y+=lround(travelY.value(t));
         travelX.snap(0);travelY.snap(0);
     }
-    unique_ptr<Canvas> image,old,blended;
+    unique_ptr<Canvas> image,old,blended,faint;
 
     void set(HWND w,int left,int top,int width,int height,bool transition=false){
         window=w;
@@ -52,6 +61,10 @@ struct Layer {
         raise.aim(now(),hovered?1:0,options.desktop?170:0);
         dirty=true;frames.request();
     }
+    void calm(bool on,float ms){
+        if(quiet.to==float(on))return;
+        quiet.aim(now(),on,ms);dirty=true;frames.request();
+    }
     bool present(double t){
         if(!dirty||!window||!image)return false;
         bool more=reveal.active(t)||raise.active(t)||travelX.active(t)||travelY.active(t);
@@ -77,12 +90,17 @@ struct Layer {
                 src=blended.get();more=true;
             }else{old.reset();blended.reset();}
         }
+        if(quiet.active(t))more=true;
+        if(float q=quiet.value(t);q>.004f){
+            if(!faint||faint->width!=src->width||faint->height!=src->height)faint=make_unique<Canvas>(src->width,src->height);
+            GdiFlush();pale((DWORD*)faint->pixels,(const DWORD*)src->pixels,size_t(src->width)*src->height,q);src=faint.get();
+        }
         float moveBy=1-f;
         src->show(window,x+lround(dx*moveBy+travelX.value(t)),y+lround(dy*moveBy-raise.value(t)*4+travelY.value(t)),
                   BYTE(clamp(lround(255*f),1L,255L)));
         if(!IsWindowVisible(window))ShowWindow(window,SW_SHOWNOACTIVATE);
         dirty=more;
-        if(more)frames.request();
+        if(more)frames.request();else faint.reset(); // the window keeps its own copy
         return more;
     }
 };

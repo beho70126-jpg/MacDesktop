@@ -18,7 +18,7 @@ enum Flag {UseExplorer,DockPeek,DockWheel,DockBadges,DockGroups,DockSets,
     TimerSound,SeePrivacy,SeeKeys,SeeDownloads,NetSpeed,CoverTone,
     BarSearch,BarSound,BarNet,BarLang,BarLoad,BarBlue,BarPercent,BarZone,BarTray,
     MoneyNet,SpaceLook,FileColumns,FileInfo,WindowKeys,SwitchKey,DimOthers,
-    WeatherWall,DailyWall,LiveWall,MovingWall,WallAccent,EveningDark,UiSounds,GameMode,AllScreens,FlagCount};
+    WeatherWall,DailyWall,LiveWall,MovingWall,WallAccent,EveningDark,UiSounds,GameMode,AllScreens,QuietCards,StackCards,GlassLight,FlagCount};
 // What a corner of the screen does when the pointer rests in it.
 enum CornerAction {NoCorner,CornerWindows,CornerDesktop,CornerMenu,CornerLock,CornerClock,CornerCentre,CornerActions};
 static const wchar_t* const cornerNames[]={ru(L"Ничего"),ru(L"Все окна"),ru(L"Рабочий стол"),ru(L"Меню программ"),ru(L"Заблокировать"),ru(L"Экран часов"),ru(L"Пункт управления")};
@@ -38,7 +38,8 @@ static const FlagInfo flags[FlagCount]={
     {"SpaceLook",ru(L"Просмотр по пробелу"),true},{"FileColumns",ru(L"Файлы колонками"),false},{"FileInfo",ru(L"Сведения о файле"),false},
     {"WindowKeys",ru(L"Ctrl+Alt+стрелки и пробел"),true},{"SwitchKey",ru(L"Переключатель на Alt+Ё"),true},{"DimOthers",ru(L"Затемнять остальные"),false},
     {"WeatherWall",ru(L"Картинка по погоде"),false},{"DailyWall",ru(L"Новая картинка каждый день"),false},{"LiveWall",ru(L"Живой фон"),false},{"MovingWall",ru(L"Видео и GIF двигаются"),true},
-    {"WallAccent",ru(L"Акцент от картинки"),false},{"EveningDark",ru(L"Тёмная тема вечером"),false},{"UiSounds",ru(L"Звуки интерфейса"),false},{"GameMode",ru(L"Игровой режим"),true},{"AllScreens",ru(L"На всех мониторах"),true}};
+    {"WallAccent",ru(L"Акцент от картинки"),false},{"EveningDark",ru(L"Тёмная тема вечером"),false},{"UiSounds",ru(L"Звуки интерфейса"),false},{"GameMode",ru(L"Игровой режим"),true},{"AllScreens",ru(L"На всех мониторах"),true},
+    {"QuietCards",ru(L"Виджеты бледнеют за окном"),true},{"StackCards",ru(L"Стопка виджетов"),false},{"GlassLight",ru(L"Блик идёт за курсором"),true}};
 struct Pref {
     bool on[FlagCount];
     int dockSet=0;
@@ -68,7 +69,8 @@ struct Pref {
     int bar=0; // 0 floating pill, 1 black strip, 2 transparent strip, 3 separate pills
     int accent=0,backdrop=0,art=0,capsule=0;
     int widgetX[WidgetKinds],widgetY[WidgetKinds];
-    void resetPosition(){for(int j=0;j<WidgetKinds;j++)widgetX[j]=widgetY[j]=-1;}
+    int stack=1<<MonthW|1<<WeatherW,stackTop=0,stackX=-1,stackY=-1; // widgets on one place as bits, the one on show, the place
+    void resetPosition(){for(int j=0;j<WidgetKinds;j++)widgetX[j]=widgetY[j]=-1;stackX=stackY=-1;}
     int own=0;                         // what this further monitor has of its own, as bits
     wstring picture;                   // only in "common"
     static inline shared_ptr<Pref> common; // the values of all monitors, kept beside our own ones
@@ -83,7 +85,8 @@ struct Pref {
     void take(const Pref& p,int groups){
         if(groups>>screen::OwnWidgets&1){
             widgets=p.widgets;clockFace=p.clockFace;loadRows=p.loadRows;disks=p.disks;money=p.money;moneyTo=p.moneyTo;note=p.note;art=p.art;
-            for(int i=0;i<WidgetKinds;i++){widgetOn[i]=p.widgetOn[i];widgetSize[i]=p.widgetSize[i];widgetX[i]=p.widgetX[i];widgetY[i]=p.widgetY[i];}
+            stack=p.stack;stackTop=p.stackTop;stackX=p.stackX;stackY=p.stackY;
+        for(int i=0;i<WidgetKinds;i++){widgetOn[i]=p.widgetOn[i];widgetSize[i]=p.widgetSize[i];widgetX[i]=p.widgetX[i];widgetY[i]=p.widgetY[i];}
         }
         if(groups>>screen::OwnWall&1){wall=p.wall;backdrop=p.backdrop;daylight=p.daylight;for(int f:{WeatherWall,DailyWall,LiveWall,MovingWall})on[f]=p.on[f];}
         if(groups>>screen::OwnBar&1){side=p.side;iconSize=p.iconSize;zoom=p.zoom;autoHide=p.autoHide;panel=p.panel;bar=p.bar;}
@@ -135,6 +138,8 @@ struct Pref {
         GetPrivateProfileStringW(L"Dock",L"Buttons",L"",places,tileCount+2,ini.c_str());
         for(int i=0;i<tileCount;i++)if(places[i]>=L'a'&&places[i]<L'a'+tileCount)seen|=1u<<(places[i]-L'a');
         if(wcslen(places)==tileCount&&seen==(1u<<tileCount)-1)for(int i=0;i<tileCount;i++)tile[i]=places[i]-L'a';
+        stack=get(L"WidgetStack",stack)&((1<<WidgetKinds)-1);stackTop=clamp(get(L"WidgetStackTop",0),0,WidgetKinds-1);
+        stackX=clamp(get(L"WidgetStackX",-1),-1,10000);stackY=clamp(get(L"WidgetStackY",-1),-1,10000);
         for(int i=0;i<WidgetKinds;i++){
             widgetOn[i]=get((L"Widget"+to_wstring(i)).c_str(),i<3)!=0;
             widgetSize[i]=clamp(get((L"WidgetSize"+to_wstring(i)).c_str(),1),0,3);
@@ -168,6 +173,7 @@ struct Pref {
         fputs("\r\n",f);
         for(int i=0;i<WidgetKinds;i++)fprintf(f,"Widget%d=%d\r\nWidgetX%d=%d\r\nWidgetY%d=%d\r\nWidgetSize%d=%d\r\n",
             i,widgetOn[i],i,widgetX[i],i,widgetY[i],i,widgetSize[i]);
+        fprintf(f,"WidgetStack=%d\r\nWidgetStackTop=%d\r\nWidgetStackX=%d\r\nWidgetStackY=%d\r\n",stack,stackTop,stackX,stackY);
         if(spoken>=0)fprintf(f,"Language=%ls\r\n",langCodes[spoken]);
         bool saved=motion::options.write(f);
         bool ok=n>0&&saved&&fflush(f)==0&&!ferror(f);

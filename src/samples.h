@@ -10,6 +10,7 @@
 #include "menu.h"
 #include "setup.h"
 #include "hello.h"
+#include "player.h"
 static void clockSample(Canvas& c){
     screensaver(c,1920,1080,L"Пользователь");
     Transform tr(c,at((1920-PowerRow::width*1.35f)/2,1080-160*1.35f,1.35f));powerRow.draw(c);
@@ -186,13 +187,39 @@ static int samples(){
             if(j==2||j==3||j==6||j==7)show.timer.add(15,1000);
             if(j==3||j==6){show.others.resize(2);show.others[0].add(4,1000);show.others[1].add(30,1000);}
             show.open=j>3;show.laps=j==5;show.adding=j==7;
-            if(j==4){show.player=show.demoArt=true;show.song={L"",L"После заката",L"Северная студия",true,true,true,true,115,240};prefs.on[CoverTone]=true;show.coverTone=0x5f9dff;show.beat=384;}
+            if(j==4){show.player=show.demoArt=true;show.song={L"",L"После заката",L"Северная студия",true,true,true,true,true,115,240,GetTickCount64()};prefs.on[CoverTone]=true;show.coverTone=0x5f9dff;show.beat=384;}
             show.poll(62400);show.snap();
             Transform pos(sheet,at((j%2)*750.f+25,(j/2)*215.f+15));show.draw(sheet);
             prefs.on[CoverTone]=false;
         }
         sheet.end();sheet.save(L"previews\\36-capsules.png");
         transfer={};privacy={};net={};capsule={};
+        {
+            // The way of the second circle out of the capsule, and the opening itself.
+            Canvas way(1500,700);way.begin();way.photo({0,0,1500,700},6);
+            const auto city=meteo::city;const auto now=meteo::current;meteo::city=L"Город";meteo::current.code=3;meteo::current.degree=7;
+            for(int j=0;j<8;j++){
+                Capsule show;show.room=500;show.right=250;show.poll(1000);show.snap();
+                if(j<6)show.apart.value=.2f*(j+1);
+                else{show.player=true;show.loud=.6f;show.demoArt=true;show.song={L"",L"После заката",L"Северная студия",true,true,true,true,true,115,240,GetTickCount64()};
+                    show.open=true;show.snap();if(j==6){show.expand.value=.5f;show.expand.velocity=8;}}
+                Transform pos(way,at((j%2)*750.f+25,j<6?(j/2)*70.f+15:260));show.draw(way);
+            }
+            way.end();way.save(L"previews\\67-drop.png");meteo::city=city;meteo::current=now;
+            Canvas full(1920,1080);Capsule cap;cap.loud=.6f;cap.demoArt=true;cap.song={L"",L"После заката",L"Северная студия",true,true,true,true,true,115,240,GetTickCount64()};
+            auto art=make_shared<vector<BYTE>>(128*128*4);
+            {Canvas a(128,128);a.begin();a.photo({0,0,128,128},6);a.end();GdiFlush();memcpy(art->data(),a.pixels,art->size());}
+            {Canvas a(512,512);a.begin();a.photo({0,0,512,512},6);a.end();GdiFlush();cap.song.large=make_shared<vector<BYTE>>((BYTE*)a.pixels,(BYTE*)a.pixels+512*512*4);}
+            cap.song.art=art;FullPlayer face;face.hot=FullPlayer::Line;full.begin();face.draw(full,cap);full.end();full.save(L"previews\\68-player.png");
+            // The light of the pointer on the dock, and a pale widget next to a bright one.
+            Canvas desk(1200,420);desk.begin();desk.photo({0,0,1200,420},6);desk.end();GdiFlush();
+            layout.fit(1200,420,420,1);Canvas dock(layout.w,layout.h);dock.behind=Shot::from(desk.pixels,1200,420,{0,0,1200,420});dock.originX=layout.x;dock.originY=layout.y;
+            dock.light={layout.base.x+190,layout.base.y+6,1,1};dock.begin();layout.draw(dock);dock.end();
+            Canvas card(204,204),faint(204,204);card.begin();{Transform tr(card,at(12,12));widget(card,MonthW);}card.end();GdiFlush();
+            motion::pale((DWORD*)faint.pixels,(const DWORD*)card.pixels,204*204,1);
+            auto put=[&](Canvas& from,int x,int y){BLENDFUNCTION b{AC_SRC_OVER,0,255,AC_SRC_ALPHA};GdiFlush();AlphaBlend(desk.dc,x,y,from.width,from.height,from.dc,0,0,from.width,from.height,b);};
+            put(dock,layout.x,layout.y);put(card,380,20);put(faint,620,20);GdiFlush();desk.save(L"previews\\69-light.png");
+        }
         Canvas page(1060,640);
         for(bool dark:{false,true}){
             prefs.dark=dark;prefs.on[DockGroups]=prefs.on[DockSets]=dark;spaceUI.page=dark?DockPage:IslandPage;spaceUI.hot=-1;
@@ -203,7 +230,7 @@ static int samples(){
         barLanguage=L"RU";bluetoothHere=true;load.cpu=37;load.ram=91;
         mixer.outputs={{L"",L"Наушники (USB Audio)",true},{L"",L"Динамики монитора",false}};
         mixer.apps={{L"Chrome",.8f,{}},{L"Discord",.45f,{}},{L"Spotify",1,{}},{L"Звуки Windows",.3f,{}}};
-        Canvas centre(1260,740);static Track played{L"",L"После заката",L"Северная студия",true,true,true,true,115,240};
+        Canvas centre(1260,740);static Track played{L"",L"После заката",L"Северная студия",true,true,true,true,true,115,240,GetTickCount64()};
         for(bool dark:{false,true}){
             prefs.dark=dark;quick={};quick.level=.58f;quick.light=dark?-1:70;quick.saver=true;awake=dark;quick.song=&played;
             centre.begin();centre.photo({0,0,1260,740},dark?6:3);mirror(centre);
@@ -214,7 +241,7 @@ static int samples(){
         awake=false;mixer.clear();quick={};
         {
             // Every new widget, light and dark.
-            Canvas all(1260,860);Track song{L"",L"После заката",L"Северная студия",true,true,true,true,115,240};song.sampled=GetTickCount64();
+            Canvas all(1260,860);Track song{L"",L"После заката",L"Северная студия",true,true,true,true,true,115,240,GetTickCount64()};song.sampled=GetTickCount64();
             planner.todos={{L"Купить молоко"},{L"Доделать отчёт к пятнице"},{L"Позвонить маме"},{L"Полить цветы",true}};
             gadgets.noteTitle=L"Идеи на выходные";gadgets.noteText=L"Съездить на озеро, разобрать фотографии и наконец приготовить пиццу по новому рецепту.";
             gadgets.disks={{L"C:",.81,L"94 ГБ"},{L"D:",.35,L"612 ГБ"},{L"E:",.93,L"41 ГБ"}};gadgets.gpu=62;gadgets.song=&song;

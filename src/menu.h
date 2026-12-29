@@ -43,6 +43,11 @@ struct Modal {
         {Transform tr(c,at(0,0,k));draw(c);}
         if(c.end()){layer.dirty=true;layer.present(motion::now());}
     }
+    // The rim of the glass shines where the pointer is.
+    bool lit(float x,float y){
+        if(!layer.image||!prefs.glass||!prefs.on[GlassLight])return false;
+        layer.image->light={x*k,y*k,1,k};return true;
+    }
     static LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM a,LPARAM b){
         auto m=open;
         if(!m||m->w!=w||m->done)return DefWindowProcW(w,msg,a,b);
@@ -195,7 +200,8 @@ struct Popup : Modal {
             if(abs(x-startX)+abs(y-startY)>7)armed=true;
             POINT p{};
             if(!inside&&away&&screen::pointer(&p)&&away(p)){finish(0);return;}
-            if(i!=hot&&(i>=0||inside)){hot=i;paint();}
+            const bool shine=lit(x,y);
+            if(i!=hot&&(i>=0||inside)){hot=i;paint();}else if(shine)paint();
         }else if(msg==WM_LBUTTONDOWN||msg==WM_RBUTTONDOWN){
             if(!inside)finish(0);else armed=true;
         }else if((msg==WM_LBUTTONUP||msg==WM_RBUTTONUP)&&armed&&i>=0)finish(rows[i].id);

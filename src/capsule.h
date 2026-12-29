@@ -39,9 +39,11 @@ struct Stopwatch {
     void toggle(double now){if(on)kept=ms(now);from=now;on=!on;}
 };
 struct Capsule {
-    static constexpr float width=700,height=200;
-    static constexpr float dashW=640,timerW=368,bodyH=156;
-    enum {ShowTimer=102,ShowDash=103,Side=104,More=105,Turn=106,Laps=107,LapToggle=108,LapReset=109};
+    static constexpr float width=700,height=236;
+    static constexpr float dashW=640,timerW=368,bodyH=156,dashH=184;
+    enum {ShowTimer=102,ShowDash=103,Side=104,More=105,Turn=106,Laps=107,LapToggle=108,LapReset=109,ShowFull=110,Loud=111,Mute=112};
+    float loud=-1;   // the volume of the computer, -1: there is nothing to play on
+    bool mute=false;
     static constexpr int mostTimers=4;
     vector<Countdown> others; // timers that run next to the one on show
     Stopwatch lap;
@@ -107,10 +109,11 @@ struct Capsule {
     }
     void artwork(Canvas& c,Box b,float radius){
         c.clipped(b,radius,[&]{
-            if(song.art&&song.art->size()==128*128*4){
+            if(auto& px=b.w>140&&song.large?song.large:song.art;px&&!px->empty()){
+                const UINT n=lround(sqrt(px->size()/4.));
                 ID2D1Bitmap* image=nullptr;
                 auto format=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
-                if(SUCCEEDED(c.rt->CreateBitmap({128,128},song.art->data(),512,format,&image))){
+                if(SUCCEEDED(c.rt->CreateBitmap({n,n},px->data(),n*4,format,&image))){
                     c.rt->DrawBitmap(image,b.rect());drop(image);return;
                 }
             }
@@ -131,7 +134,8 @@ struct Capsule {
     bool open=false,over=false,changed=true;
     int hot=-1,pressed=-1,lastSeconds=-1,charge=-1;
     float room=0,right=0; // free width around the middle, and to the right of it
-    motion::Spring span,expand,wide;
+    motion::Spring span,expand,wide,apart; // apart: how far the second circle has come off, 0 inside the capsule
+    Circle shown=NoCircle;
     double prev=0,expires=0;
     wstring notice;
     wchar_t symbol=0;
@@ -212,7 +216,12 @@ struct Capsule {
     }
     // A slip of a few pixels past the edge of the open panel is not leaving it. dx is from the middle.
     bool around(float dx,float y)const{
-        return abs(dx)<(player?dashW:timerW)/2+12&&y<bodyH+12+(room<84?barHeight()+1:0);
+        return abs(dx)<(player?dashW:timerW)/2+12&&y<(player?dashH:bodyH)+12+(room<84?barHeight()+1:0);
+    }
+    // The volume at a place of the slider, or -1 when it is not on show.
+    float loudAt(float x)const{
+        for(auto& [b,id]:buttons)if(id==Loud)return clamp((x-b.x-6)/(b.w-12),0.f,1.f);
+        return -1;
     }
     float target()const{
         float natural=(!notice.empty()&&!timer.finished)?clamp(74+notice.size()*7.4f,194.f,330.f):nowPlaying()?clamp(76+titleW+(artistW?artistW+6:0),150.f,330.f):timer.finished?150:counting()?112:moving?126:88;
@@ -220,15 +229,18 @@ struct Capsule {
     }
     void snap(){
         span.snap(target());expand.snap(open);wide.snap(player?dashW:timerW);prev=0;
+        shown=circle();apart.snap(shown&&!open);
     }
     bool advance(double t){
         float dt=prev?float(max(0.,t-prev)/motion::options.duration(1000)):.008f;
         prev=t;
         if(!motion::options.desktop||!span.value){snap();prev=t;return false;}
-        bool moving=span.step(target(),min(.04f,dt),26,18);
-        moving|=expand.step(float(open),min(.04f,dt),open?21:36,open?16:18); // closes faster than it opens
+        bool moving=span.step(target(),min(.04f,dt),19,19); // a little past the goal and back, like a drop
+        moving|=expand.step(float(open),min(.04f,dt),open?17:36,open?20:18); // closes faster than it opens
         if(expand.value<.05f)wide.snap(player?dashW:timerW);
         else moving|=wide.step(player?dashW:timerW,min(.04f,dt),22,18);
+        const bool off=!open&&circle()!=NoCircle;if(off)shown=circle();
+        moving|=apart.step(float(off),min(.04f,dt),13,15);
         return moving;
     }
     void ring(Canvas& c,float cx,float cy,float r,float progress,float pen,Color color){
@@ -251,6 +263,7 @@ struct Capsule {
         Box cover{22,26,104,104};
         if(music)artwork(c,cover,18);
         else{c.box(cover,18,white,.08f*a);c.sym(0xe8d6,cover,34,white,.5f*a);}
+        if(music){zone(cover,ShowFull);if(hot==ShowFull){c.box(cover,18,0,.45f*a);c.sym(0xe740,cover,26,white,a);}}
         c.dot(120,124,13,0,a);c.dot(120,124,11.5f,0xfa3c55,a);c.sym(0xe8d6,{108,112,24,24},11,white,a);
         c.text(music?song.title:ru(L"Ничего не играет"),{144,24,170,26},16,white,650,0,a);
         c.text(!music?ru(L"Включите музыку или видео"):song.artist.empty()?ru(L"Медиаплеер"):song.artist,{144,47,190,22},13,soft,450,0,a);
@@ -265,9 +278,19 @@ struct Capsule {
         command(178,201,0xe892,music&&song.previous);
         command(240,202,music&&song.playing?0xe769:0xe768,music&&song.toggle);
         command(302,203,0xe893,music&&song.next);
-        c.line(354,28,354,128,1,white,.12f*a);
+        // The volume of the computer, under the music.
+        if(loud>=0){
+            const float v=mute?0:loud;const bool on=hot==Loud||pressed==Loud;
+            zone({20,147,30,28},Mute);zone({48,147,258,28},Loud);
+            c.sym(v<=0?0xe74f:v<.33f?0xe993:v<.67f?0xe994:0xe995,{20,147,30,28},17,white,(hot==Mute?1.f:.8f)*a);
+            c.box({54,159,246,4},2,white,.2f*a);
+            if(v>0)c.box({54,159,max(4.f,246*v),4},2,white,.85f*a);
+            c.dot(54+246*v,161,on?8.f:6.f,white,a);
+            c.text(to_wstring(lround(v*100)),{306,150,34,22},12,soft,550,2,a);
+        }
+        c.line(354,28,354,156,1,white,.12f*a);
         static const wchar_t* brief[]={L"",ru(L"Янв"),ru(L"Фев"),ru(L"Мар"),ru(L"Апр"),ru(L"Май"),ru(L"Июн"),ru(L"Июл"),ru(L"Авг"),ru(L"Сен"),ru(L"Окт"),ru(L"Ноя"),ru(L"Дек")};
-        c.text(wstring(brief[today.wMonth]).substr(0,3),{370,27,58,38},24,white,700,0,a);
+        c.text(wstring(brief[today.wMonth]).substr(0,3),{370,41,58,38},24,white,700,0,a);
         for(int j=-2;j<=3;j++){
             SYSTEMTIME day{};FILETIME f{};
             SYSTEMTIME noon=today;noon.wHour=12;
@@ -276,65 +299,84 @@ struct Capsule {
             f={n.LowPart,n.HighPart};FileTimeToSystemTime(&f,&day);
             float x=425+(j+2)*22;
             bool weekend=day.wDayOfWeek==0||day.wDayOfWeek==6;
-            c.text(days[day.wDayOfWeek],{x,25,22,15},9.5f,j?soft:0x3f9bff,600,1,a*(j?.7f:1));
-            c.text(to_wstring(day.wDay),{x-2,39,26,24},j?13:18,j?(weekend?0xff8a84:white):0x3f9bff,j?550:750,1,a*(j?.75f:1));
+            c.text(days[day.wDayOfWeek],{x,39,22,15},9.5f,j?soft:0x3f9bff,600,1,a*(j?.7f:1));
+            c.text(to_wstring(day.wDay),{x-2,53,26,24},j?13:18,j?(weekend?0xff8a84:white):0x3f9bff,j?550:750,1,a*(j?.75f:1));
         }
-        c.text(clockText(),{370,70,96,38},28,white,600,0,a);
+        c.text(clockText(),{370,84,96,38},28,white,600,0,a);
         if(!meteo::city.empty()&&meteo::current.code>=0){
-            c.text(to_wstring(meteo::current.degree)+L"°",{462,70,86,22},17,white,600,2,a);
-            c.text(meteo::city,{462,90,86,17},10.5f,soft,450,2,a);
+            c.text(to_wstring(meteo::current.degree)+L"°",{462,84,86,22},17,white,600,2,a);
+            c.text(meteo::city,{462,104,86,17},10.5f,soft,450,2,a);
         }
-        c.text(dateText(),{370,108,180,22},13,soft,500,0,a);
-        c.line(562,28,562,128,1,white,.12f*a);
-        zone(Box{568,30,66,96},ShowTimer);
+        c.text(dateText(),{370,122,180,22},13,soft,500,0,a);
+        c.line(562,28,562,156,1,white,.12f*a);
+        zone(Box{568,44,66,96},ShowTimer);
         bool active=timer.active();Color tone=timer.finished?0x63e2ac:gold;
-        c.dot(601,68,27,white,(hot==ShowTimer?.20f:.10f)*a);
-        if(active&&!timer.finished)ring(c,601,68,27,float(timer.left/timer.length),3,tone);
-        c.sym(timer.finished?0xe73e:0xe916,{581,48,40,40},20,active?tone:white,a);
-        c.text(timer.finished?ru(L"Готово"):active?timer.text():ru(L"Таймер"),{564,102,74,22},12.5f,active?tone:soft,600,1,a);
+        c.dot(601,82,27,white,(hot==ShowTimer?.20f:.10f)*a);
+        if(active&&!timer.finished)ring(c,601,82,27,float(timer.left/timer.length),3,tone);
+        c.sym(timer.finished?0xe73e:0xe916,{581,62,40,40},20,active?tone:white,a);
+        c.text(timer.finished?ru(L"Готово"):active?timer.text():ru(L"Таймер"),{564,116,74,22},12.5f,active?tone:soft,600,1,a);
+    }
+    // The second circle. It comes off the end of the capsule like a drop and flows back into it.
+    // Drawn before the capsule. Returns its place, empty when there is none.
+    Box beside(Canvas& c,Box body,float corner,float fade){
+        const float out=clamp(apart.value,0.f,1.1f);if(!shown||out<.02f||fade<=0)return {};
+        const float d=barFlat()?26:body.h,cy=barFlat()?15:body.y+body.h/2,wide=shown==SpeedCircle?86:d,end=body.x+body.w;
+        const Box b{motion::mix(end-wide,end+7,out),cy-d/2,wide,d};
+        if(out<.9f){
+            const float from=end-corner*.4f,to=b.x+d*.3f,mid=(from+to)/2,waist=motion::mix(d*.5f,-d*.32f,out/.9f);
+            if(to>from)c.path({from,cy-body.h*.34f},[&](auto s){
+                s->AddQuadraticBezier({{mid,cy-waist},{to,cy-d*.36f}});s->AddLine({to,cy+d*.36f});
+                s->AddQuadraticBezier({{mid,cy+waist},{from,cy+body.h*.34f}});
+            },0,fade);
+        }
+        c.box(b,d/2,0,fade);
+        const float in=fade*motion::unit((out-.55f)/.4f);if(in<=0)return b;
+        c.box({b.x+.5f,b.y+.5f,b.w-1,b.h-1},d/2-.5f,white,(hot==Side&&shown!=SpeedCircle?.5f:.16f)*in,1);
+        if(shown==SpeedCircle){
+            c.sym(0xe74b,{b.x+6,b.y,18,d},10,0x63e2ac,in);
+            c.text(net.text()+ru(L" МБ/с"),{b.x+22,b.y-.5f,b.w-27,d},11.5f,white,600,1,in);
+        }else if(shown==WeatherCircle)c.text(to_wstring(meteo::current.degree)+L"°",{b.x,cy-10,d+2,19},11,white,650,1,in);
+        else if(in>.5f)artwork(c,{b.x+4,b.y+4,d-8,d-8},d/2-4);
+        return b;
     }
     void draw(Canvas& c){
         buttons.clear();fitSong();
-        float p=clamp(expand.value,0.f,1.045f);
+        float p=clamp(expand.value,0.f,1.075f);
         float base=clamp(span.value,80.f,room<84?215.f:room);
         float w=motion::mix(base,wide.value,p);
-        float h=motion::mix(barFlat()?30:prefs.bar?32:24,bodyH,p);
+        const float tall=motion::mix(bodyH,dashH,motion::unit((wide.value-timerW)/(dashW-timerW)));
+        float h=motion::mix(barFlat()?30:prefs.bar?32:24,tall,p);
+        // Drawn out along the way like a drop: longer while it falls, flatter while it returns.
+        if(const float pull=clamp(expand.velocity*.008f,-.07f,.07f);p>0){h*=1+pull;w*=1-pull*.4f;}
         // Hang from the screen edge like the notch of a MacBook. In the floating bar the
         // resting pill is detached and joins the edge while it opens.
         float gap=room<84?barHeight()+1:barFlat()?0:prefs.bar?barTop():barTop()+4;
         float join=room<84?0:barFlat()?1:motion::smooth(min(p*2.4f,1.f));
         float y=room<84?gap:gap*(1-join);
+        h=min(h,height-4-y);
         float x=(width-w)*.5f;
         Box body{x,y,w,h};
         float corner=min(motion::mix(12,34,min(p,1.f)),h*.5f);
         float top=motion::mix(corner,-motion::mix(6,13,min(p,1.f)),join);
+        const float fade=1-motion::smooth(p*3.5f);
+        const Box side=beside(c,{x,y,w,h},corner,fade);
         if(p>.01f)c.shadow({x,y-10*join,w,h+10*join},corner,.40f*p);
         c.notch(body,corner,top,0,1);
-        if(join<1)c.box(body,corner,white,.14f*(1-join),1);
+        // No edge across the drop while the two are still one.
+        const float whole=side.w>0&&apart.value<.9f?motion::unit((apart.value-.75f)/.15f):1;
+        if(join<1&&whole>0)c.box(body,corner,white,.14f*(1-join)*whole,1);
         // Under the pointer the resting capsule lights up: it can be pressed.
         if(!open&&hot==0&&p<.2f)c.box({x+3,max(y,2.f)+1,w-6,h-(join?5:2)},corner-1,white,.13f);
         bool active=timer.active();
         Color tone=timer.finished?0x63e2ac:gold;
         float fraction=active?float(timer.left/timer.length):1.f;
         if(!open)buttons.push_back({body,0});
-        const float fade=1-motion::smooth(p*3.5f);
+        if(!open&&shown!=SpeedCircle&&circle()&&side.w>0&&apart.value>.5f)buttons.push_back({{side.x-2,side.y-2,side.w+4,side.h+4},Side});
         // To the left of the capsule: somebody listens or watches.
         if((privacy.mic||privacy.camera)&&prefs.on[SeePrivacy]&&fade>0&&room>=84&&room/2-w/2>=34){
             float d=barFlat()?26:h,cx=x-7-d/2,cy=barFlat()?15:y+h/2;Color tint=privacy.camera?0x3ddc6b:0xff9f0a;
             c.dot(cx,cy,d/2,0,fade);c.dot(cx,cy,d/2-.5f,tint,.55f*fade,1);
             c.sym(privacy.camera?0xe714:0xe720,{cx-d/2,cy-d/2,d,d},12,tint,fade);
-        }
-        if(auto kind=circle();kind==SpeedCircle&&fade>0){
-            float d=barFlat()?26:h,cy=barFlat()?15:y+h/2;Box b{x+w+7,cy-d/2,86,d};
-            c.box(b,d/2,0,fade);c.box({b.x+.5f,b.y+.5f,b.w-1,b.h-1},d/2-.5f,white,.16f*fade,1);
-            c.sym(0xe74b,{b.x+6,b.y,18,d},10,0x63e2ac,fade);
-            c.text(net.text()+ru(L" МБ/с"),{b.x+22,b.y-.5f,b.w-27,d},11.5f,white,600,1,fade);
-        }else if(kind&&fade>0){
-            float d=barFlat()?26:h,cx=x+w+7+d/2,cy=barFlat()?15:y+h/2;
-            c.dot(cx,cy,d/2,0,fade);c.dot(cx,cy,d/2-.5f,white,(hot==Side?.5f:.16f)*fade,1);
-            if(kind==WeatherCircle)c.text(to_wstring(meteo::current.degree)+L"°",{cx-d/2,cy-10,d+2,19},11,white,650,1,fade);
-            else if(fade>.5f)artwork(c,{cx-d/2+4,cy-d/2+4,d-8,d-8},d/2-4);
-            if(!open)buttons.push_back({{cx-d/2-2,cy-d/2-2,d+4,d+4},Side});
         }
         if(fade>0){
             bool banner=!notice.empty()&&!timer.finished&&w>=154;
@@ -364,8 +406,8 @@ struct Capsule {
         float a=motion::smooth((p-.42f)/.54f);
         // Use the same transformation for drawing and hit testing.
         float full=player?dashW:timerW;
-        float s=min(w/full,h/bodyH);
-        float ox=(width-full*s)*.5f,oy=y+(h-bodyH*s)*.5f;
+        float s=min(w/full,h/tall);
+        float ox=(width-full*s)*.5f,oy=y+(h-tall*s)*.5f;
         Transform tr(c,at(ox,oy,s));
         auto zone=[&](Box b,int id){
             if(open&&p>.86f)buttons.push_back({{ox+b.x*s,oy+b.y*s,b.w*s,b.h*s},id});

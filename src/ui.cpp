@@ -17,6 +17,7 @@
 #include "live.h"
 #include "copies.h"
 #include "hello.h"
+#include "player.h"
 
 int exportPreviews(){return samples();}
 int setupWindow(bool only){static setup::Window w;w.only=only;return w.run();}
@@ -29,6 +30,7 @@ int sw,sh,usableBottom;
 float scale=1,panelScale=1,widgetScale=1;
 float roomScale=1; // the size of the widgets before they had to share the room
 bool full=false,showingClock=false,ready=false;
+bool deskChosen=true; // the desktop itself is in use, even with windows beside it
 bool deskFront=true,startOpen=false,menuOpen=false; // what is in front of the user now
 bool swapped=false; // Start was really open and we have closed it
 double barUntil=0,swapUntil=0,nativeUntil=0,launcherClosed=0;
@@ -75,6 +77,11 @@ HWND powerWindow=nullptr;
 motion::Layer powerLayer;
 HWND arrangeWindow=nullptr;
 motion::Layer arrangeLayer;
+HWND playerWindow=nullptr; // the music on the whole screen
+motion::Layer playerLayer;
+void drawPlayer();
+void showPlayer();
+void hidePlayer(bool immediate=false);
 HWND glanceWindow=nullptr; // the large look at a file
 motion::Layer glanceLayer;
 float glanceScale=1;
@@ -95,6 +102,43 @@ motion::Tween opening;
 bool dockMoving=false,barMoving=false,openingWindow=false;
 
 double holdDock=0,hideAfter=0;
+// The light on the rim of a glass window follows the pointer, a little behind it.
+struct Glint {
+    motion::Spring x,y,power;
+    float toX=0,toY=0,to=0;
+    double last=0;
+    bool moving=false;
+    void look(motion::Layer& l,float unit){
+        if(!l.wanted||!l.image){
+            if(l.image)l.image->light={};
+            power.snap();to=0;moving=false;return;
+        }
+        auto& c=*l.image;const Box b=c.plate;POINT p{};
+        const bool here=prefs.glass&&prefs.on[GlassLight]&&motion::options.desktop&&b.w>0&&screen::pointer(&p);
+        const float px=p.x-l.x,py=p.y-l.y,inside=min({px-b.x,b.x+b.w-px,py-b.y,b.y+b.h-py});
+        // Far from the edge, inside or outside, there is nothing to light.
+        const float away=inside>0?inside:hypotf(max({b.x-px,0.f,px-b.x-b.w}),max({b.y-py,0.f,py-b.y-b.h}));
+        const float want=here&&away<170*unit;
+        if(want==to&&(!want||(abs(px-toX)<.5f&&abs(py-toY)<.5f)))return;
+        if(want){toX=px;toY=py;if(power.value<.01f){x.snap(px);y.snap(py);}}
+        to=want;c.light.unit=unit;
+        if(!moving){moving=true;last=motion::now()-8;}
+        motion::frames.request();
+    }
+    // True when the window has to be drawn again.
+    bool step(double t,Canvas& c){
+        if(!moving)return false;
+        const float dt=clamp(float(t-last)/1000,0.f,.04f);last=t;
+        auto go=[dt](motion::Spring& s,float goal,float decay,float speed,float close){
+            const bool more=s.step(goal,dt,decay,speed)&&(abs(s.value-goal)>close||abs(s.velocity)>close*30);if(!more)s.snap(goal);return more;
+        };
+        const bool a=go(x,toX,30,14,.4f),b=go(y,toY,30,14,.4f),d=go(power,to,16,8,.01f);
+        moving=a||b||d;c.light.x=x.value;c.light.y=y.value;c.light.power=motion::unit(power.value);
+        if(moving)motion::frames.request();
+        return true;
+    }
+} glints[3];
+void followLight(){glints[0].look(dockLayer,scale);glints[1].look(quickLayer,popupScale);glints[2].look(launcherLayer,startScale);}
 void moveDock(){
     if(!dockMoving)layout.last=motion::now();
     dockMoving=true;motion::frames.request();
@@ -156,6 +200,9 @@ void paintVolume(double t){
 }
 void showVolume(float v,bool mute){
     double now=motion::now();
+    capsule.loud=v;capsule.mute=mute;
+    if(playerLayer.wanted){drawPlayer();return;}
+    if(capsule.open&&capsule.player){capsule.changed=true;motion::frames.request();return;} // the capsule shows it itself
     if(quickLayer.wanted&&!quick.search){
         quick.level=v;quick.muted=mute;drawQuick();return;
     }
@@ -224,7 +271,7 @@ void paintCapsule(double now){
     if(lapsShown&&now-cap.beat>=60){cap.changed=true;cap.beat=now;}
     // Without the bar only an open panel or something worth telling stays on screen,
     // unless the user wants the capsule on its own.
-    bool blocked=showingClock||(full&&!prefs.islandFull);
+    bool blocked=showingClock||playerLayer.wanted||(full&&!prefs.islandFull);
     bool alone=cap.open||full||prefs.solo||(prefs.panel&&(!cap.notice.empty()||cap.timer.finished));
     if(blocked||(!barLayer.wanted&&!alone)||!cap.visible()){
         if(blocked){cap.unfold(false);cap.snap();cap.over=false;}
@@ -252,8 +299,20 @@ void paintCapsule(double now){
     }
     if(cap.changed||lapsShown)motion::frames.request();
 }
+void readLoud(){
+    BOOL muted=FALSE;if(audioDevice.endpoint)audioDevice.endpoint->GetMute(&muted);
+    capsule.loud=endpointLevel();capsule.mute=muted;
+}
+void setLoud(float v){
+    if(v<0)return;
+    if(capsule.mute&&audioDevice.endpoint)audioDevice.endpoint->SetMute(FALSE,nullptr);
+    capsule.loud=endpointLevel(clamp(v,0.f,1.f));capsule.mute=false;capsule.changed=true;motion::frames.request();
+}
+void switchMute(){if(audioDevice.endpoint&&SUCCEEDED(audioDevice.endpoint->SetMute(!capsule.mute,nullptr)))capsule.mute=!capsule.mute;}
+// One click of the wheel is two hundredths.
+void turnLoud(WPARAM wheel){if(const float v=endpointLevel();v>=0)setLoud(v+GET_WHEEL_DELTA_WPARAM(wheel)/6000.f);}
 void openTimer(bool player=false,bool focus=true){
-    hideVolume();closeQuick(true);capsule.player=player;capsule.unfold(true);paintCapsule(motion::now());
+    hideVolume();closeQuick(true);readLoud();capsule.player=player;capsule.unfold(true);paintCapsule(motion::now());
     // A click on the pill must not take the focus away from the program in use.
     if(focus){SetForegroundWindow(island);SetFocus(island);}
 }
@@ -265,6 +324,10 @@ LRESULT islandProc(HWND w,UINT msg,WPARAM a,LPARAM b){
         cap.unfold(false);cap.over=false;cap.hot=cap.pressed=-1;cap.changed=true;
         if(GetCapture()==w)ReleaseCapture();
     }else if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
+        if(cap.pressed==Capsule::Loud&&GetCapture()==w&&msg==WM_MOUSEMOVE){
+            if(const float v=cap.loudAt(coordX(b)/scale);abs(v-cap.loud)>=.004f)setLoud(v);
+            return 0;
+        }
         if(msg==WM_MOUSEMOVE){hoverWatch(w);KillTimer(dock,9);}
         else if(cap.open)SetTimer(dock,9,leaveDelay,nullptr);
         int id=msg==WM_MOUSELEAVE?-1:cap.hit(coordX(b)/scale,coordY(b)/scale);
@@ -275,7 +338,10 @@ LRESULT islandProc(HWND w,UINT msg,WPARAM a,LPARAM b){
     }else if(msg==WM_LBUTTONDOWN&&islandLayer.wanted){
         cap.pressed=cap.hit(coordX(b)/scale,coordY(b)/scale);
         if(cap.pressed>=0)SetCapture(w);
+        if(cap.pressed==Capsule::Loud)setLoud(cap.loudAt(coordX(b)/scale));
         return 0;
+    }else if(msg==WM_MOUSEWHEEL&&islandLayer.wanted){
+        turnLoud(a);return 0;
     }else if(msg==WM_CAPTURECHANGED){
         cap.pressed=-1;return 0;
     }else if(msg==WM_LBUTTONUP){
@@ -286,6 +352,9 @@ LRESULT islandProc(HWND w,UINT msg,WPARAM a,LPARAM b){
         if(!cap.open&&id==0){openTimer(!cap.timer.finished,false);return 0;}
         if(id==Capsule::Side){if(cap.circle()==Capsule::MusicCircle)openTimer(true,false);else showSpace(WeatherPage);return 0;}
         if(id>=201&&id<=203){transport::request(id,cap.song);return 0;}
+        if(id==Capsule::Loud)return 0;
+        if(id==Capsule::Mute){switchMute();cap.changed=true;motion::frames.request();return 0;}
+        if(id==Capsule::ShowFull){showPlayer();return 0;}
         if(id>=0)cap.action(id,motion::now());
     }else return DefWindowProcW(w,msg,a,b);
     motion::frames.request();return 0;
@@ -311,19 +380,29 @@ struct WidgetDrag {
     int x=0,y=0;
     void reset(){index=-1;moved=false;}
 } widgetDrag;
-static int travelX(int i){return max(1,sw-int(ceil((widgetWide[i]?402:204)*widgetScale*widgetGrow(i))));}
+// The room for a widget. Those of a stack all take the room of the largest one, so that nothing jumps when they turn over.
+static float roomOf(int i,bool high,float card=180,float wide=378){
+    auto one=[&](int j){return (!high&&widgetWide[j]?wide:card)*widgetGrow(j);};
+    if(!inStack(i))return one(i);
+    float all=0;for(int j=0;j<WidgetKinds;j++)if(inStack(j))all=max(all,one(j));
+    return all;
+}
+static int& placeX(int i){return inStack(i)?prefs.stackX:prefs.widgetX[i];}
+static int& placeY(int i){return inStack(i)?prefs.stackY:prefs.widgetY[i];}
+static int travelX(int i){return max(1,sw-int(ceil(roomOf(i,false,204,402)*widgetScale)));}
 static int minY(){return prefs.panel?lround(barHeight()*scale):0;}
-static int travelY(int i){return max(1,usableBottom-minY()-int(ceil(204*widgetScale*widgetGrow(i))));}
+static int travelY(int i){return max(1,usableBottom-minY()-int(ceil(roomOf(i,true,204)*widgetScale)));}
 // The cells of the widgets nobody has moved, in units from the corner. The first three keep
 // their places, the others fill the free room above the dock.
 static Point freeCell(int i){
-    auto w=[](int j){return (widgetWide[j]?378:180)*widgetGrow(j);};
-    auto h=[](int j){return 180*widgetGrow(j);};
+    auto w=[](int j){return roomOf(j,false);};
+    auto h=[](int j){return roomOf(j,true);};
+    if(inStack(i))i=stackStep(-1,1); // the stack stands where its first widget would
     vector<Box> taken{{0,0,w(0),h(0)},{w(0)+18,0,w(1),h(1)},{0,max(h(0),h(1))+18,w(2),h(2)}};
     if(i<3)return {taken[i].x,taken[i].y};
     const float s=widgetScale,right=sw/s-36*scale/s,low=(usableBottom-minY())/s-(prefs.side?40:130)*scale/s;
     for(int j=3;j<=i;j++){
-        if(j!=i&&!widgetShown(j))continue;
+        if(j!=i&&!(inStack(j)?j==stackStep(-1,1):widgetShown(j)))continue;
         Box spot{0,0,w(j),h(j)};bool found=false;
         for(int block=0;block<12&&!found;block++)for(int row=0;row<12&&!found;row++)for(int k=0;k<2&&!found;k++){
             spot.x=(block*2+k)*198;spot.y=row*198;
@@ -340,11 +419,11 @@ static Point freeCell(int i){
 static POINT savedSpot(int i,bool standard=false){
     float s=widgetScale,pad=12*widgetGrow(i);
     int left=round((prefs.side==2?90:18)*scale),top=round((prefs.panel?barHeight()+19:20)*scale);
-    bool moved=!standard&&prefs.widgetX[i]>=0&&prefs.widgetY[i]>=0;
+    const int savedX=placeX(i),savedY=placeY(i);bool moved=!standard&&savedX>=0&&savedY>=0;
     Point cell=moved?Point{0,0}:freeCell(i);
-    return {!standard&&prefs.widgetX[i]>=0?MulDiv(prefs.widgetX[i],travelX(i),10000):
+    return {!standard&&savedX>=0?MulDiv(savedX,travelX(i),10000):
             clamp(int(left+round((cell.x-pad)*s)),0,travelX(i)),
-        !standard&&prefs.widgetY[i]>=0?minY()+MulDiv(prefs.widgetY[i],travelY(i),10000):
+        !standard&&savedY>=0?minY()+MulDiv(savedY,travelY(i),10000):
             clamp(int(top+round((cell.y-pad)*s)),minY(),minY()+travelY(i))};
 }
 static Box cardBox(int i,int x,int y){float g=widgetScale*widgetGrow(i);return {x+12*g,y+12*g,(widgetWide[i]?378:180)*g,180*g};}
@@ -365,7 +444,7 @@ static bool freeSpot(int i,POINT& p,const vector<Box>& taken){
 static POINT fitted[WidgetKinds];
 static void fitWidgets(){
     if(!screen::second)return;
-    static vector<int> known;vector<int> now{sw,sh,usableBottom,minY(),prefs.side,int(prefs.autoHide),layout.x,layout.y,int(layout.base.w),int(layout.base.h),int(scale*1000),int(roomScale*1000)};
+    static vector<int> known;vector<int> now{sw,sh,usableBottom,minY(),prefs.side,int(prefs.autoHide),layout.x,layout.y,int(layout.base.w),int(layout.base.h),int(scale*1000),int(roomScale*1000),prefs.stackX,prefs.stackY};
     for(int i=0;i<WidgetKinds;i++)now.insert(now.end(),{int(widgetShown(i)),prefs.widgetSize[i],prefs.widgetX[i],prefs.widgetY[i]});
     if(now==known)return;
     known=now;
@@ -395,12 +474,13 @@ void fillPlan(bool standard=false){
 }
 void savePlan(){
     for(int i=0;i<WidgetKinds;i++){
+        if(!widgetShown(i)&&inStack(i))continue; // the one on show speaks for the stack
         // An untouched widget keeps following the standard place.
         auto saved=widgetSpot(i),normal=widgetSpot(i,true);
-        if(plan.x[i]==normal.x&&plan.y[i]==normal.y)prefs.widgetX[i]=prefs.widgetY[i]=-1;
+        if(plan.x[i]==normal.x&&plan.y[i]==normal.y)placeX(i)=placeY(i)=-1;
         else if(plan.x[i]!=saved.x||plan.y[i]!=saved.y){
-            prefs.widgetX[i]=MulDiv(plan.x[i],10000,travelX(i));
-            prefs.widgetY[i]=MulDiv(plan.y[i]-minY(),10000,travelY(i));
+            placeX(i)=min(10000,MulDiv(plan.x[i],10000,travelX(i)));
+            placeY(i)=min(10000,MulDiv(plan.y[i]-minY(),10000,travelY(i)));
         }
     }
     prefs.save();plan.changed=false;
@@ -410,8 +490,8 @@ void finishDragging(HWND w){
     if(widgetDrag.index<0)return;
     int i=widgetDrag.index;
     if(widgetDrag.moved&&!arranging){
-        prefs.widgetX[i]=MulDiv(cards[i].x,10000,travelX(i));
-        prefs.widgetY[i]=MulDiv(cards[i].y-minY(),10000,travelY(i));
+        placeX(i)=min(10000,MulDiv(cards[i].x,10000,travelX(i)));
+        placeY(i)=min(10000,MulDiv(cards[i].y-minY(),10000,travelY(i)));
         prefs.save();
     }
     const bool settle=widgetDrag.moved&&!arranging&&screen::second;
@@ -458,6 +538,11 @@ void paintCard(int i,bool pictureChange=false,bool rearrange=false){
     auto& c=*layer.image;c.begin();
     {
         Transform tr(c,at(12*s,12*s,s));widget(c,i);
+        if(inStack(i)){
+            int n=0,at=0;for(int j=0;j<WidgetKinds;j++)if(inStack(j)){if(j==i)at=n;n++;}
+            const float x=(widgetWide[i]?378:180)-9;
+            if(n>1){c.box({x-5,90-n*5.f-2,10,n*10.f+4},5,0x141522,.38f);for(int j=0;j<n;j++)c.dot(x,95-n*5.f+j*10,j==at?3:2,white,j==at?1:.55f);}
+        }
         if(arranging)c.box({-4,-4,widgetWide[i]?386.f:188.f,188},32,accentColor(),1,2.5f);
     }
     if(c.end())layer.present(motion::now());
@@ -466,10 +551,35 @@ void paintCard(int i,bool pictureChange=false,bool rearrange=false){
 void paintWidgets(bool pictureChange,bool rearrange){
     for(int i=0;i<WidgetKinds;i++)if(!pictureChange||i==ArtW)paintCard(i,pictureChange,rearrange);
 }
+// Behind the windows the widgets turn pale. Under the pointer and on the desktop they are bright again.
+void calmCards(){
+    const bool behind=prefs.on[QuietCards]&&!deskChosen&&!arranging&&!(settings&&previousActive==settings);
+    for(auto& card:cards)card.calm(behind&&!card.raise.to,motion::options.desktop?220:0);
+}
+// The next widget of the stack comes to the same place.
+void turnStack(int dir){
+    static double last=-1000;const double t=motion::now();const int now=stackTop(),next=now<0?-1:stackStep(now,dir);
+    if(next<0||next==now||t-last<170||arranging)return;
+    last=t;prefs.stackTop=next;SetTimer(dock,22,900,nullptr); // saved once the wheel rests
+    paintCard(next);if(!widgets[next])return;
+    auto &a=cards[now],&b=cards[next];const float ms=motion::options.desktop?1:0,way=dir*30*widgetScale;
+    b.quiet=a.quiet;a.dx=b.dx=0;a.dy=-way;b.dy=way;
+    a.aim(false,150*ms);b.aim(true,230*ms);
+    SetWindowPos(widgets[next],widgets[now],0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE);
+    a.present(t);b.present(t);motion::frames.request();
+}
+void switchStack(int i){
+    if(inStack(i))prefs.stack&=~(1<<i);
+    else{
+        if(stackTop()<0){prefs.stackX=prefs.widgetX[i];prefs.stackY=prefs.widgetY[i];} // the first one gives its place
+        prefs.stack|=1<<i;prefs.stackTop=i;
+    }
+    prefs.save();
+}
 // The bar lies over windows and takes no space from them. Over a program it hides until the
 // pointer touches the middle of the top edge, so window buttons in the corners stay free.
 bool barWanted(double t){
-    if(!prefs.panel)return false;
+    if(!prefs.panel||playerLayer.wanted)return false;
     if(menuOpen)return barLayer.wanted;
     if(full)return barOverFull();
     if(deskFront||startOpen||quickLayer.wanted||launcherLayer.wanted||(capsule.open&&!prefs.solo))return true;
@@ -576,8 +686,8 @@ void fitDesktop(bool enter=false){
 void revealDock(){
     if(full||showingClock)return;
     double t=motion::now();
-    bool reveal=true;
-    if(prefs.autoHide&&!startOpen&&!launcherLayer.wanted&&t>=holdDock&&dragIndex<0){
+    bool reveal=!playerLayer.wanted;
+    if(reveal&&prefs.autoHide&&!startOpen&&!launcherLayer.wanted&&t>=holdDock&&dragIndex<0){
         POINT pt{};if(!screen::pointer(&pt))return;
         bool atEdge=peek.item>=0||layout.atEdge(pt,sw,sh,usableBottom,dockLayer.wanted);
         if(atEdge)hideAfter=t+leaveDelay;
@@ -783,7 +893,9 @@ void updateWindows(){
     if((overlay||!active)&&previousActive&&IsWindow(previousActive)&&!IsIconic(previousActive)){
         active=previousActive;GetClassNameW(active,type,100);
     }
+    if(active&&active==playerWindow){active=GetShellWindow();GetClassNameW(active,type,100);} // our player is not a full-screen program
     bool desktop=isDesk();
+    deskChosen=desktop||!active;
     deskFront=(desktop||!active||(overlay&&active!=previousActive))&&!programOver(desktop?active:GetShellWindow());
     static bool wasDesk=false;bool backing=wasDesk!=deskFront;wasDesk=deskFront;
     bool wasFull=full;
@@ -841,7 +953,7 @@ void updateWindows(){
     if(wasFull){paintDock();paintBar();paintWidgets();}
     if(prefs.hideTask&&IsWindowVisible(ownTray())&&!stopping())taskbar(true);
     revealDock();revealBar(t);
-    paintCapsule(t);
+    paintCapsule(t);calmCards();
     for(int j=0;j<WidgetKinds;j++){
         HWND widget=widgets[j];if(!widget)continue;
         auto& layer=cards[j];
@@ -921,9 +1033,86 @@ LRESULT helloProc(HWND w,UINT msg,WPARAM a,LPARAM b){
     return DefWindowProcW(w,msg,a,b);
 }
 bool heard=false; // the process of another monitor asks for it: no answer is needed
+void drawPlayer(){
+    if(!playerWindow)return;
+    playerLayer.set(playerWindow,0,0,sw,sh);auto& c=*playerLayer.image;c.begin();stage.draw(c,capsule);
+    if(c.end())playerLayer.present(motion::now());
+}
+void showPlayer(){
+    if(playerLayer.wanted||showingClock)return;
+    if(!playerWindow&&!(playerWindow=layer(L"MacDesktop Player",true,false)))return;
+    capsule.unfold(false);closeQuick(true);closeLauncher(true);hideVolume();hideTip(true);closePeek();
+    readLoud();transport::detail(true);stage.forget();drawPlayer();
+    playerLayer.aim(true,motion::options.desktop?260:0);playerLayer.present(motion::now());
+    SetWindowPos(playerWindow,HWND_TOPMOST,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE);
+    SetForegroundWindow(playerWindow);SetFocus(playerWindow);SetTimer(playerWindow,1,500,nullptr); // the position moves on
+    capsule.changed=true;revealDock();revealBar(motion::now());motion::frames.request();
+}
+void hidePlayer(bool immediate){
+    if(!playerLayer.wanted)return;
+    KillTimer(playerWindow,1);transport::detail(false);
+    if(GetCapture()==playerWindow)ReleaseCapture();
+    playerLayer.aim(false,immediate||!motion::options.desktop?0:200);playerLayer.present(motion::now());
+    capsule.changed=true;motion::frames.request();updateWindows();lookSoon(320); // the glass has seen the player going away
+}
+LRESULT playerProc(HWND w,UINT msg,WPARAM a,LPARAM b){
+    if(msg==WM_SETCURSOR){SetCursor(LoadCursorW(nullptr,stage.hot>0?IDC_HAND:IDC_ARROW));return TRUE;}
+    if(!playerLayer.wanted)return DefWindowProcW(w,msg,a,b);
+    auto& song=capsule.song;const float x=coordX(b);
+    auto place=[&]{stage.wanted=max(0.f,stage.along(FullPlayer::Line,x))*song.duration;};
+    if(msg==WM_CLOSE||(msg==WM_KEYDOWN&&a==VK_ESCAPE)){hidePlayer();return 0;}
+    if(msg==WM_ACTIVATE&&LOWORD(a)==WA_INACTIVE){PostMessageW(w,WM_APP+1,0,0);return 0;}
+    if(msg==WM_APP+1){
+        // Another monitor may be used meanwhile.
+        if(HWND front=GetForegroundWindow();front!=w&&(!front||!screen::many()||screen::mine(front)))hidePlayer();
+        return 0;
+    }
+    if(msg==WM_KEYDOWN){
+        if(a==VK_SPACE)transport::request(transport::Toggle,song);
+        else if(a==VK_LEFT)transport::request(transport::Previous,song);
+        else if(a==VK_RIGHT)transport::request(transport::Next,song);
+        else if(a==VK_UP||a==VK_DOWN)turnLoud(MAKEWPARAM(0,a==VK_UP?120:-120));
+        return 0;
+    }
+    if(msg==WM_MOUSEWHEEL){turnLoud(a);return 0;}
+    if(msg==WM_TIMER){if(stage.pressed<0)drawPlayer();return 0;}
+    if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
+        if(msg==WM_MOUSEMOVE)hoverWatch(w);
+        if(stage.pressed==FullPlayer::Line&&msg==WM_MOUSEMOVE){place();drawPlayer();return 0;}
+        if(stage.pressed==FullPlayer::Loud&&msg==WM_MOUSEMOVE){
+            if(const float v=stage.along(FullPlayer::Loud,x);abs(v-capsule.loud)>=.004f){setLoud(v);drawPlayer();}
+            return 0;
+        }
+        const int id=msg==WM_MOUSELEAVE?-1:stage.hit(x,coordY(b));
+        if(id!=stage.hot){stage.hot=id;drawPlayer();}
+        return 0;
+    }
+    if(msg==WM_LBUTTONDOWN){
+        stage.pressed=stage.hit(x,coordY(b));if(stage.pressed<0)return 0;
+        SetCapture(w);
+        if(stage.pressed==FullPlayer::Line)place();
+        if(stage.pressed==FullPlayer::Loud)setLoud(stage.along(FullPlayer::Loud,x));
+        drawPlayer();return 0;
+    }
+    if(msg==WM_CAPTURECHANGED){stage.pressed=-1;stage.wanted=-1;return 0;}
+    if(msg==WM_LBUTTONUP){
+        const int id=stage.pressed;const double to=stage.wanted;stage.pressed=-1;stage.wanted=-1;
+        if(GetCapture()==w)ReleaseCapture();
+        if(id==FullPlayer::Line&&song.seek){
+            song.position=to;song.sampled=GetTickCount64(); // shown at once, the player answers a moment later
+            transport::request(transport::Seek,song,to);
+        }else if(id>0&&id==stage.hit(x,coordY(b))){
+            if(id==FullPlayer::Close){hidePlayer();return 0;}
+            if(id==FullPlayer::Mute)switchMute();
+            else if(id>=transport::Previous&&id<=transport::Next)transport::request(id,song);
+        }
+        drawPlayer();return 0;
+    }
+    return DefWindowProcW(w,msg,a,b);
+}
 void clockMode(bool value){
     if(value==showingClock)return;
-    if(value)endHello(true);
+    if(value){endHello(true);hidePlayer(true);}
     showingClock=value;if(!heard)screen::tell(value?screen::ClockOn:screen::ClockOff); // on all monitors at once
     if(value){fold.clear();clockPaint();powerRow.hot=-1;drawPower();}
     else {paintBar();paintDock();paintWidgets();}
@@ -1387,6 +1576,7 @@ void flip(Flag f){
     if(f==WeatherWall||f==DailyWall||f==LiveWall||f==MovingWall||f==WallAccent)setWallpaper();
     if(f==EveningDark)evening(true);
     if(f==UiSounds)sound(chime::Notice);
+    if(f==StackCards){fillPlan();updateWindows();paintWidgets(false,true);}
     capsule.changed=true;motion::frames.request();
     paintDock();updateWindows();redraw();
 }
@@ -1530,9 +1720,10 @@ void settleWidget(int i){
 }
 // Another widget takes the place and the size of this one.
 void replaceWidget(int i,int by){
-    prefs.widgetOn[i]=false;prefs.widgetOn[by]=true;prefs.widgetSize[by]=prefs.widgetSize[i];
-    const auto spot=widgetSpot(i);
-    prefs.widgetX[by]=clamp(MulDiv(spot.x,10000,travelX(by)),0,10000);prefs.widgetY[by]=clamp(MulDiv(spot.y-minY(),10000,travelY(by)),0,10000);
+    const auto spot=widgetSpot(i);const bool stacked=inStack(i);
+    prefs.widgetOn[i]=false;prefs.widgetOn[by]=true;prefs.widgetSize[by]=prefs.widgetSize[i];prefs.stack&=~(1<<by);
+    if(stacked){prefs.stack=(prefs.stack&~(1<<i))|1<<by;prefs.stackTop=by;}
+    placeX(by)=clamp(MulDiv(spot.x,10000,travelX(by)),0,10000);placeY(by)=clamp(MulDiv(spot.y-minY(),10000,travelY(by)),0,10000);
     prefs.save();settleWidget(by);
 }
 void chooseZone(int place,bool calendar=true);
@@ -1593,6 +1784,7 @@ void cardMenu(int i){
     if(i==WorldW){for(int j=0;j<min(3,prefs.zones()+1);j++)menu::add(h,120+j,prefs.zone[j]<0?ru(L"Добавить город…"):zones::cities[prefs.zone[j]].name,0xe909);line();}
     for(int j=0;j<4;j++)menu::add(h,10+j,sizes[j],0xe740,prefs.widgetSize[i]==j?MF_CHECKED:0);
     line();
+    if(prefs.on[StackCards]&&prefs.widgetOn[i])menu::add(h,130,inStack(i)?ru(L"Убрать из стопки"):ru(L"Положить в стопку"),0xe81e);
     menu::add(h,8,ru(L"Заменить на…"),0xe8ab);
     menu::add(h,4,ru(L"Убрать виджет"),0xe711);
     menu::add(h,5,ru(L"Все виджеты…"),0xe713);
@@ -1611,7 +1803,8 @@ void cardMenu(int i){
         h=CreatePopupMenu();for(int j=0;j<WidgetKinds;j++)if(!prefs.widgetOn[j]&&(j!=BatteryW||batteryHere()))menu::add(h,1+j,widgetNames[j],0xe8a9);
         menuOpen=true;cmd=menu::track(h,p.x,p.y);menuOpen=false;DestroyMenu(h);
         if(cmd>0){replaceWidget(i,cmd-1);watchSong();feedCards();updateWindows();paintWidgets(false,true);redraw();}
-    }else if(cmd>=120)chooseZone(cmd-120,false);
+    }else if(cmd==130){switchStack(i);if(!inStack(i))settleWidget(i);fillPlan();updateWindows();paintWidgets(false,true);redraw();}
+    else if(cmd>=120)chooseZone(cmd-120,false);
     else if(cmd){
         if(cmd==6)noteMenu();
         else if(cmd==45){auto name=addWalls(false);if(name.empty())return;Canvas::artName=name;Canvas::ownEdition++;prefs.art=4;}
@@ -2946,12 +3139,16 @@ void frame(){
     double t=now();
     frames.previous=t;frames.pending=false;
     helloFrame(t);
+    playerLayer.present(t);
+    if(!playerLayer.wanted&&!playerLayer.dirty&&playerLayer.image){playerLayer.image.reset();stage.forget();}
+    auto shines=[t](Glint& g,motion::Layer& l){return l.wanted&&l.image&&g.step(t,*l.image);};
+    const bool menuLit=shines(glints[2],launcherLayer),quickLit=shines(glints[1],quickLayer);
     auto menuFrame=[&]{
-        if(launcherLayer.wanted&&launcher.glide.active(t)){drawLauncher();frames.request();}
+        if(launcherLayer.wanted&&(menuLit||launcher.glide.active(t))){drawLauncher();if(launcher.glide.active(t))frames.request();}
         else launcherLayer.present(t);
     };
     auto quickFrame=[&]{
-        if(quickMoving&&quickLayer.wanted){
+        if((quickMoving||quickLit)&&quickLayer.wanted){
             quickMoving=quick.hover.active(t)||quick.marker.active(t);drawQuick();
             if(quickMoving)frames.request();
         }else {quickMoving=false;quickLayer.present(t);}
@@ -2960,13 +3157,14 @@ void frame(){
     paintCapsule(t);
     if(soundLayer.dirty||volumeMoving){volumeMoving=volume.level.active(t);paintVolume(t);}
     quickFrame();menuFrame();
-    bool updateDock=dockMoving&&(dockLayer.wanted||dockLayer.dirty);
+    const bool dockLit=shines(glints[0],dockLayer);
+    bool updateDock=(dockMoving||dockLit)&&(dockLayer.wanted||dockLayer.dirty);
     bool updateBar=barMoving&&prefs.panel&&!showingClock;
     if(dockMoving){
         dockMoving=layout.advance(t);
-        if(updateDock)paintDock(t);
         if(dockMoving)frames.request();
     }
+    if(updateDock)paintDock(t);
     if(barMoving){
         barMoving=any_of(begin(barGlow),end(barGlow),[t](auto& glow){return glow.active(t);});
         paintBar();
@@ -3228,6 +3426,8 @@ void hear(int word,int index){
 }
 LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
     if(!ready||w==menuOwner)return DefWindowProcW(w,msg,a,b);
+    if(msg==WM_MOUSEMOVE)followLight();
+    if(w==playerWindow)return playerProc(w,msg,a,b);
     if(w==soundWindow)return soundProc(w,msg,a,b);
     if(w==startPanel)return launcherProc(w,msg,a,b);
     if(w==island)return islandProc(w,msg,a,b);
@@ -3288,7 +3488,7 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
         if(msg==WM_CAPTURECHANGED&&widgetDrag.index==i){finishDragging(w);return 0;}
         if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
             bool over=msg==WM_MOUSEMOVE;
-            if(cards[i].raise.to!=float(over))cards[i].lift(over);
+            if(cards[i].raise.to!=float(over)){cards[i].lift(over);calmCards();}
             if(over)hoverWatch(w);
             return 0;
         }
@@ -3302,6 +3502,7 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
             return 0;
         }
         if(msg==WM_RBUTTONUP){if(!arranging)cardMenu(i);return 0;}
+        if(msg==WM_MOUSEWHEEL){if(inStack(i))turnStack(GET_WHEEL_DELTA_WPARAM(a)<0?1:-1);return 0;}
     }
     if(w!=dock)return DefWindowProcW(w,msg,a,b);
     switch(msg){
@@ -3345,7 +3546,7 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
         }
         if(a==5){
             senseKeys();
-            revealDock();revealBar(motion::now());watchCorners();
+            revealDock();revealBar(motion::now());watchCorners();followLight();
             // Look at the pointer often only while something is waiting for it to leave.
             int rate=(full||gameAway)&&prefs.on[GameMode]&&!launcherLayer.wanted&&!islandLayer.wanted&&!barLayer.wanted?200:(barLayer.wanted&&!deskFront)||(prefs.autoHide&&dockLayer.wanted)?15:48;
             if(rate!=pollRate)SetTimer(dock,5,pollRate=rate,nullptr);
@@ -3371,8 +3572,9 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
         }
         if(a==21)reread();
         if(a==16)tookUnder();
+        if(a==22){KillTimer(dock,22);prefs.save();}
         if(a==3)tick();
-        if(a==4){KillTimer(dock,4);closeQuick(true);closeLauncher(true);endArrange(false);setWallpaper();fitDesktop();updateWindows();if(showingClock)clockPaint();if(!screen::second)copies.sync(prefs.on[AllScreens]);}
+        if(a==4){KillTimer(dock,4);hidePlayer(true);closeQuick(true);closeLauncher(true);endArrange(false);setWallpaper();fitDesktop();updateWindows();if(showingClock)clockPaint();if(!screen::second)copies.sync(prefs.on[AllScreens]);}
         return 0;
     case WM_MOUSEMOVE:{
         int j=layout.hit(coordX(b),coordY(b));
@@ -3438,7 +3640,7 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
     case WM_APP+24:{
         Track song;
         if(transport::read(song)){
-            capsule.setTrack(move(song));
+            capsule.setTrack(move(song));if(playerLayer.wanted)drawPlayer();
             if(quickLayer.wanted&&!quick.search&&quick.page==Quick::Centre)drawQuick();
             if(barTrack!=capsule.song.active()){barTrack=!barTrack;paintBar();}
             if(capsule.song.playing)SetTimer(dock,7,motion::options.desktop?33:900,nullptr);
@@ -3599,7 +3801,7 @@ int ui(DWORD pid,const wchar_t* place){
     for(auto* layer:{&dockLayer,&soundLayer,&islandLayer,&quickLayer,&launcherLayer,&tipLayer,&powerLayer,&arrangeLayer,&clockLayer,&barLayer,&glanceLayer,&helloWord,&helloWall})*layer={};
     for(auto& card:cards)card={};
     DestroyWindow(fold.overlay);
-    for(auto w:{settings,island,soundWindow,popup,startPanel,menuOwner,arrangeWindow,powerWindow,clockWindow,bar,tip,glanceWindow,helloFront,helloBack})if(w)DestroyWindow(w);
+    for(auto w:{settings,island,soundWindow,popup,startPanel,menuOwner,arrangeWindow,powerWindow,clockWindow,bar,tip,glanceWindow,playerWindow,helloFront,helloBack})if(w)DestroyWindow(w);
     for(auto w:widgets)if(w)DestroyWindow(w);
     DestroyWindow(dock);
     stopGraphics();CoUninitialize();

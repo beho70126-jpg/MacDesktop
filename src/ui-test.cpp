@@ -146,6 +146,39 @@ static void regression(){
         }
         if(trial==349)puts("PASS 350 INI cycles");
     }
+    {
+        // The stack: only one of its widgets is on show, all of them stand on one place.
+        const auto kept=prefs;prefs=Pref{};assert(!prefs.on[StackCards]&&prefs.on[QuietCards]&&prefs.on[GlassLight]);
+        assert(widgetShown(MonthW)&&widgetShown(WeatherW)&&!inStack(MonthW));
+        prefs.on[StackCards]=true;assert(stackTop()==MonthW&&widgetShown(MonthW)&&!widgetShown(WeatherW)&&widgetShown(ArtW));
+        const auto one=savedSpot(MonthW),other=savedSpot(WeatherW);assert(one.x==other.x&&one.y==other.y);
+        switchStack(ArtW);assert(stackTop()==ArtW&&!widgetShown(MonthW)&&stackStep(ArtW,1)==MonthW&&stackStep(MonthW,-1)==ArtW);
+        prefs.stackX=10000;const auto a=savedSpot(MonthW),b=savedSpot(ArtW);assert(a.x==b.x&&a.x+402*widgetScale<=sw+1); // the wide one fits as well
+        prefs.save();prefs=Pref{};prefs.load();assert(prefs.on[StackCards]&&prefs.stack==7&&prefs.stackTop==ArtW&&prefs.stackX==10000&&prefs.stackY==-1);
+        prefs.widgetOn[ArtW]=false;assert(stackTop()==MonthW); // switched off: the next one takes over
+        prefs.widgetOn[ArtW]=true;switchStack(ArtW);assert(!inStack(ArtW)&&widgetShown(ArtW)&&stackTop()==MonthW);
+        prefs.stack=0;assert(stackTop()==-1&&widgetShown(MonthW));prefs=kept;
+        // Pale: grey and weaker, never brighter than its opacity, unchanged at zero.
+        const DWORD from[]={0xffff0000,0x80402010,0};DWORD to[3];motion::pale(to,from,3,0);assert(equal(from,from+3,to));
+        motion::pale(to,from,3,1);for(DWORD p:to)assert((p&255)<=p>>24&&(p>>8&255)<=p>>24&&(p>>16&255)<=p>>24);
+        assert((to[0]>>16&255)-(to[0]&255)<40&&to[0]>>24<0xb0);
+        // The light lies on the rim next to the pointer and nowhere else.
+        vector<uint32_t> px;GlassMath::glint(px,0,0,600,200,600,200,40,300,0,1,1);
+        assert(px[300]>>24>150&&!px[100*600+300]&&!px[199*600+300]&&!px[0]&&!px[40]&&px[260]>>24<=px[300]>>24);
+        // The slider of the volume in the capsule.
+        Capsule cap;cap.room=500;cap.right=250;cap.player=cap.open=true;cap.loud=.5f;cap.snap();Canvas c(700,236);c.begin();cap.draw(c);c.end();
+        assert(cap.hit(207,161)==Capsule::Loud&&abs(cap.loudAt(30+54+123)-.5f)<.01f&&cap.loudAt(0)==0&&cap.loudAt(700)==1&&cap.hit(65,161)==Capsule::Mute);
+        assert(cap.hit(100,70)!=Capsule::ShowFull);cap.song.title=L"x";c.begin();cap.draw(c);c.end();assert(cap.hit(100,70)==Capsule::ShowFull);
+        // The drop: it swings past its place once, and comes to rest.
+        cap.unfold(false);cap.snap();cap.unfold(true);double t=1000;float top=0;int steps=0;cap.advance(t);
+        while(cap.advance(t+=8)&&steps<400){top=max(top,cap.expand.value);steps++;}
+        assert(top>1.02f&&top<1.12f&&steps<120&&cap.expand.value==1);
+        // The player on the whole screen.
+        FullPlayer face;cap.song={L"",L"x",L"y",true,true,true,true,true,60,240};Canvas s(1200,800);s.begin();face.draw(s,cap);s.end();
+        assert(face.hit(600,650)==transport::Toggle&&face.hit(600,584)==FullPlayer::Line&&abs(face.along(FullPlayer::Line,600)-.5f)<.01f&&face.hit(1156,44)==FullPlayer::Close&&face.hit(600,724)==FullPlayer::Loud);
+        cap.song.seek=false;s.begin();face.draw(s,cap);s.end();assert(face.hit(600,584)==-1);
+        puts("PASS stack of widgets, pale widgets, light on the rim, volume in the capsule, drop and full-screen player");
+    }
     meteo::city=L"Новый Уренгой";meteo::last=time(nullptr);meteo::current={meteo::city,-20,2,time(nullptr)};
     meteo::save();meteo::city.clear();meteo::current={};meteo::load();
     printf("Cyrillic weather cache roundtrip=%d\n",int(meteo::city==L"Новый Уренгой"&&meteo::current.degree==-20));

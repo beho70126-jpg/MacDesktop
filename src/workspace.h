@@ -341,6 +341,8 @@ struct Space {
             float y=70;
             y=block(ru(L"Файлы и поиск"),y,{SpaceLook,FileColumns,FileInfo,MoneyNet});
             y=block(ru(L"Окна"),y,{WindowKeys,SwitchKey,DimOthers});
+            y=block(ru(L"Виджеты и стекло"),y,{QuietCards,GlassLight,StackCards});
+            c.text(ru(L"Стопка: виджеты на одном месте. Их листает колёсико, а добавляет правая кнопка на виджете."),{239,y-9,w-278,22},12.5f,muted);y+=18;
             c.text(ru(L"Углы экрана"),{239,y,400,28},15,fg,650);y+=30;c.box({235,y,w-270,80},14,card);
             for(int i=0;i<4;i++){
                 float half=(w-270)/2,cx=235+i%2*half,cy=y+6+i/2*34;area(c,{cx+4,cy,half-8,34},800+i);

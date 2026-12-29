@@ -117,7 +117,15 @@ struct Gadgets {
 static Gadgets gadgets;
 
 static bool batteryHere(){SYSTEM_POWER_STATUS s{};return GetSystemPowerStatus(&s)&&s.BatteryFlag!=128&&s.BatteryLifePercent<=100;}
-static bool widgetShown(int i){return prefs.widgetOn[i]&&(i!=BatteryW||batteryHere());}
+static bool widgetReady(int i){return prefs.widgetOn[i]&&(i!=BatteryW||batteryHere());}
+// Several widgets on one place: only one of them is seen, the wheel turns them over.
+static bool inStack(int i){return prefs.on[StackCards]&&prefs.stack>>i&1&&widgetReady(i);}
+static int stackStep(int from,int dir){
+    for(int n=1;n<=WidgetKinds;n++){int j=((from+dir*n)%WidgetKinds+WidgetKinds)%WidgetKinds;if(inStack(j))return j;}
+    return -1;
+}
+static int stackTop(){return inStack(prefs.stackTop)?prefs.stackTop:stackStep(-1,1);}
+static bool widgetShown(int i){return widgetReady(i)&&(!inStack(i)||i==stackTop());}
 static void paragraph(Canvas& c,const wstring& s,Box b,float size,Color color,int weight=400,float alpha=1){
     IDWriteTextFormat* f=nullptr;IDWriteTextLayout* l=nullptr;IDWriteInlineObject* dots=nullptr;DWRITE_TEXT_METRICS m{};
     if(language()!=Ru&&size>10&&translated(s)&&SUCCEEDED(fonts->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT(weight),DWRITE_FONT_STYLE_NORMAL,

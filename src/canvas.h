@@ -73,6 +73,8 @@ struct Canvas {
     int width,height;
     shared_ptr<Shot> behind;     // what the glass shows, see glass.h
     int originX=0,originY=0;     // the place of this canvas on the screen
+    struct Light {float x=0,y=0,power=0,unit=1;} light; // where the pointer lights the rim of the glass, in pixels
+    Box plate{};                 // the first glass plate of this drawing, in pixels
     map<array<int,8>,ID2D1Bitmap*> panes;
     void dropPanes(){for(auto& p:panes)drop(p.second);panes.clear();}
     HDC dc;
@@ -112,7 +114,7 @@ struct Canvas {
         SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
     }
     void begin(){
-        rt->BeginDraw();rt->SetTransform(Matrix::Identity());rt->Clear(D2D1::ColorF(0,0.f));
+        plate={};rt->BeginDraw();rt->SetTransform(Matrix::Identity());rt->Clear(D2D1::ColorF(0,0.f));
     }
     bool end(){return SUCCEEDED(rt->EndDraw());}
     void show(HWND window,int x,int y,BYTE opacity=255){

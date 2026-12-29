@@ -32,6 +32,7 @@ struct Controls : IInspectable {
     GET(Play,boolean);GET(Pause,boolean);GET(Stop,boolean);GET(Record,boolean);
     GET(Fast,boolean);GET(Rewind,boolean);GET(Next,boolean);GET(Previous,boolean);
     GET(ChannelUp,boolean);GET(ChannelDown,boolean);GET(Toggle,boolean);
+    GET(Shuffle,boolean);GET(Repeat,boolean);GET(Rate,boolean);GET(Seek,boolean);
 };
 struct Playback : IInspectable {GET(Buttons,Controls*);GET(Status,int);};
 struct Timeline : IInspectable {
@@ -45,6 +46,10 @@ struct Session : IInspectable {
     GET(Play,Result);GET(Pause,Result);GET(Stop,Result);GET(Record,Result);
     GET(Fast,Result);GET(Rewind,Result);GET(Next,Result);GET(Previous,Result);
     GET(Up,Result);GET(Down,Result);GET(Toggle,Result);
+    virtual HRESULT STDMETHODCALLTYPE Repeat(int,Result*)=0;
+    virtual HRESULT STDMETHODCALLTYPE Rate(double,Result*)=0;
+    virtual HRESULT STDMETHODCALLTYPE Shuffle(boolean,Result*)=0;
+    virtual HRESULT STDMETHODCALLTYPE Seek(INT64,Result*)=0;
 };
 struct Manager : IInspectable {GET(Current,Session*);};
 struct Factory : IInspectable {GET(Request,Operation<Manager*>*);};
@@ -57,9 +62,9 @@ struct OcrFactory : IInspectable {SKIP(Limit);SKIP(Languages);SKIP(Supported);SK
 struct BitmapFactory : IInspectable {SKIP(Copy);SKIP(Convert);SKIP(Convert2);virtual HRESULT STDMETHODCALLTYPE FromBuffer(IInspectable*,int,int,int,IInspectable**)=0;};
 struct BufferFactory : IInspectable {SKIP(Compare);SKIP(Random);SKIP(Number);virtual HRESULT STDMETHODCALLTYPE FromBytes(UINT32,BYTE*,IInspectable**)=0;};
 #undef SKIP
-struct Task {int cmd;wstring source,title;};
+struct Task {int cmd;wstring source,title;double at;};
 struct State {
-    atomic<bool> exit=false;
+    atomic<bool> exit=false,detail=false;
     mutex guard;
     deque<Task> commands;
     Track current;
@@ -135,8 +140,9 @@ template<class T> wstring get(T* obj,HRESULT (STDMETHODCALLTYPE T::*fn)(HSTRING*
     return value;
 }
 // Read only the thumbnail provided by the active Windows session. Never retain
-// original streams or full-size images. The UI receives at most 64 KiB of pixels.
-static shared_ptr<vector<BYTE>> cover(Metadata* data,State& s){
+// original streams or full-size images. The UI receives a square of 128 pixels, or of up
+// to 640 for the full-screen player.
+static shared_ptr<vector<BYTE>> cover(Metadata* data,State& s,bool large=false){
     ComPtr<Thumbnail> ref;ComPtr<Operation<IInspectable*>> op;
     ComPtr<IInspectable> stream;ComPtr<IStream> file;
     if(FAILED(data->Cover(&ref))||!ref||FAILED(ref->OpenReadAsync(&op))||
@@ -144,17 +150,20 @@ static shared_ptr<vector<BYTE>> cover(Metadata* data,State& s){
        FAILED(CreateStreamOverRandomAccessStream(stream.Get(),IID_PPV_ARGS(&file))))return {};
     ComPtr<IWICImagingFactory> wic;
     ComPtr<IWICBitmapDecoder> decoder;ComPtr<IWICBitmapFrameDecode> frame;
-    ComPtr<IWICBitmapScaler> scaler;ComPtr<IWICFormatConverter> fmt;
+    ComPtr<IWICBitmapScaler> scaler;ComPtr<IWICBitmapClipper> middle;ComPtr<IWICFormatConverter> fmt;
     UINT w=0,h=0;
     if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic)))||
        FAILED(wic->CreateDecoderFromStream(file.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder))||
-       FAILED(decoder->GetFrame(0,&frame))||FAILED(frame->GetSize(&w,&h))||!w||!h||w>8192||h>8192||
+       FAILED(decoder->GetFrame(0,&frame))||FAILED(frame->GetSize(&w,&h))||!w||!h||w>8192||h>8192)return {};
+    // The picture of a video is wide: take the middle of it.
+    const UINT side=min(w,h),n=large?clamp(side,128u,640u):128;WICRect part{int(w-side)/2,int(h-side)/2,int(side),int(side)};
+    if(FAILED(wic->CreateBitmapClipper(&middle))||FAILED(middle->Initialize(frame.Get(),&part))||
        FAILED(wic->CreateBitmapScaler(&scaler))||
-       FAILED(scaler->Initialize(frame.Get(),128,128,WICBitmapInterpolationModeLinear))||
+       FAILED(scaler->Initialize(middle.Get(),n,n,large?WICBitmapInterpolationModeFant:WICBitmapInterpolationModeLinear))||
        FAILED(wic->CreateFormatConverter(&fmt))||
        FAILED(fmt->Initialize(scaler.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return {};
-    auto out=make_shared<vector<BYTE>>(128*128*4);
-    if(FAILED(fmt->CopyPixels(nullptr,128*4,out->size(),out->data())))return {};
+    auto out=make_shared<vector<BYTE>>(size_t(n)*n*4);
+    if(FAILED(fmt->CopyPixels(nullptr,n*4,out->size(),out->data())))return {};
     return out;
 }
 // Asks the Windows location service, which obeys the user's privacy settings. The older
@@ -193,10 +202,11 @@ static Track sample(Manager* mgr,State& s,const Track& last,const Task& cmd){
     t.playing=status==4;
     boolean playOk=0,pauseOk=0,toggleOk=0;
     if(SUCCEEDED(play->Buttons(&controls))&&controls){
-        boolean next=0,prev=0;
+        boolean next=0,prev=0,seek=0;
         controls->Previous(&prev);controls->Next(&next);controls->Toggle(&toggleOk);
         controls->Play(&playOk);controls->Pause(&pauseOk);
-        t.previous=prev;t.next=next;t.toggle=toggleOk||(t.playing?pauseOk:playOk);
+        controls->Seek(&seek);
+        t.previous=prev;t.next=next;t.seek=seek;t.toggle=toggleOk||(t.playing?pauseOk:playOk);
     }
     ComPtr<Operation<Metadata*>> op;ComPtr<Metadata> data;
     if(FAILED(session->Properties(&op))||!finish(op.Get(),data.GetAddressOf(),s)||!data)return {};
@@ -212,12 +222,17 @@ static Track sample(Manager* mgr,State& s,const Track& last,const Task& cmd){
             else if(t.playing)session->Pause(&action);
             else session->Play(&action);
         }
+        if(cmd.cmd==Seek&&t.seek){
+            ComPtr<Timeline> line;INT64 start=0;
+            if(SUCCEEDED(session->Time(&line))&&line&&SUCCEEDED(line->Start(&start)))session->Seek(start+INT64(max(0.,cmd.at)*1e7),&action);
+        }
         boolean ok=0;
         if(action&&finish(action.Get(),&ok,s)&&ok&&cmd.cmd==Toggle)t.playing=!t.playing;
     }
     // Players often name the song first and send the cover later, so ask again until it comes.
-    if(last.art&&t.source==last.source&&t.title==last.title&&t.artist==last.artist)t.art=last.art;
-    else t.art=cover(data.Get(),s);
+    const bool same=t.source==last.source&&t.title==last.title&&t.artist==last.artist;
+    t.art=same&&last.art?last.art:cover(data.Get(),s);
+    if(s.detail)t.large=same&&last.large?last.large:cover(data.Get(),s,true);
     ComPtr<Timeline> time;
     t.sampled=GetTickCount64();
     if(SUCCEEDED(session->Time(&time))&&time){
@@ -263,11 +278,12 @@ void stop(){
     {lock_guard lock(state->guard);state->exit=true;SetEvent(state->wake);}
     state.reset();
 }
-void request(int cmd,const Track& shown){
+void detail(bool on){if(state&&state->detail.exchange(on)!=on&&on)SetEvent(state->wake);}
+void request(int cmd,const Track& shown,double at){
     if(!state||!shown.active())return;
     lock_guard lock(state->guard);
     if(state->commands.size()>=3)return;
-    state->commands.push_back({cmd,shown.source,shown.title});SetEvent(state->wake);
+    state->commands.push_back({cmd,shown.source,shown.title,at});SetEvent(state->wake);
 }
 bool read(Track& value){
     if(!state)return false;

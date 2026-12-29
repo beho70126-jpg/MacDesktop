@@ -31,7 +31,8 @@ Languages: English, German, Slovak, Ukrainian, Russian, Chinese.
 - A dock with your open and pinned programs, window previews and auto-hide.
 - Four styles of the menu bar, a control centre and the Windows tray icons.
 - An app menu on the Win key.
-- 15 widgets you can move and resize.
+- 15 widgets you can move and resize, or stack in one place.
+- Full-screen player and a volume slider in Dynamic Island.
 - Wallpapers from pictures, GIFs and videos, played by the graphics card.
 - Several monitors: the same on each, or with their own widgets, background and dock.
 - Game mode: in a full-screen game the interface leaves the screen and uses less of the computer.
@@ -102,7 +103,8 @@ irm https://raw.githubusercontent.com/beho70126-jpg/MacDesktop/main/install.ps1 
 - Док с открытыми и закреплёнными программами, просмотром окон и автоскрытием.
 - Четыре вида верхней панели, центр управления и значки из трея Windows.
 - Меню программ по клавише Win.
-- 15 виджетов, которые можно двигать и менять в размере.
+- 15 виджетов, которые можно двигать, менять в размере и складывать в стопку.
+- Плеер на весь экран и ползунок громкости в Dynamic Island.
 - Обои из картинок, GIF и видео. Видео проигрывает видеокарта.
 - Несколько мониторов: везде одно и то же или на каждом свои виджеты, фон и док.
 - Игровой режим: в игре на весь экран интерфейс убирается и меньше нагружает компьютер.
