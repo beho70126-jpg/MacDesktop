@@ -60,6 +60,7 @@ struct Pref {
     bool zoom=true,hideFull=true,panel=true,widgets=true,dark=false,glass=true,hideTask=true;
     bool autoHide=false,wall=true,startMenu=true,lockScreen=true;
     bool daylight=true; // the background follows the time of day
+    bool greeted=false; // "hello" was shown once
     bool asked=false; // the place for the weather was already asked once
     bool solo=false,islandFull=false,satellite=true; // the capsule: without the bar, over full-screen programs, second circle
     bool widgetOn[WidgetKinds]{true,true,true};
@@ -109,7 +110,7 @@ struct Pref {
         bar=clamp(get(L"Bar",get(L"Floating",1)?0:2),0,3);
         solo=get(L"IslandAlone",0)==1;islandFull=get(L"IslandFull",0)==1;satellite=get(L"IslandCircle",1)!=0;
         wall=get(L"Wallpaper",1)!=0;daylight=get(L"Daylight",1)!=0;
-        startMenu=get(L"StartMenu",1)!=0;lockScreen=get(L"LockScreen",1)!=0;asked=get(L"WeatherAsked",0)==1;
+        startMenu=get(L"StartMenu",1)!=0;lockScreen=get(L"LockScreen",1)!=0;asked=get(L"WeatherAsked",0)==1;greeted=get(L"Greeted",0)==1;
         capsule=clamp(get(L"Capsule",0),0,2);
         accent=clamp(get(L"Accent",0),0,5);
         backdrop=clamp(get(L"Backdrop",0),0,3);
@@ -156,7 +157,7 @@ struct Pref {
           "Panel=%d\r\nWidgets=%d\r\nDark=%d\r\nGlass=%d\r\nHideTask=%d\r\nAutoHide=%d\r\nNightPhoto=%d\r\n",
           side,iconSize,zoom,hideFull,panel,widgets,dark,glass,hideTask,autoHide,int(art==1));
         fprintf(f,"Capsule=%d\r\nFloating=%d\r\nBar=%d\r\nWallpaper=%d\r\nStartMenu=%d\r\n",capsule,int(!bar),bar,wall,startMenu);
-        fprintf(f,"LockScreen=%d\r\nWeatherAsked=%d\r\nDaylight=%d\r\n",lockScreen,asked,daylight);
+        fprintf(f,"LockScreen=%d\r\nWeatherAsked=%d\r\nGreeted=%d\r\nDaylight=%d\r\n",lockScreen,asked,greeted,daylight);
         fprintf(f,"IslandAlone=%d\r\nIslandFull=%d\r\nIslandCircle=%d\r\n",solo,islandFull,satellite);
         fprintf(f,"Accent=%d\r\nBackdrop=%d\r\nArt=%d\r\nPicture=%ls\r\nArtPicture=%ls\r\nHiddenWalls=%d\r\n",accent,backdrop,art,wallpaper.c_str(),Canvas::artName.c_str(),wallHidden);
         fprintf(f,"FileSize=%d\r\nClockFace=%d\r\nLoadRows=%d\r\nDisks=%d\r\nMoney=%d\r\nMoneyTo=%d\r\nNote=%u\r\n",fileSize,clockFace,loadRows,disks,money,moneyTo,note);

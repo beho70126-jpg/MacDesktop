@@ -465,6 +465,7 @@ struct Space {
             c.text(ru(L"От батареи действует ограничение до 60 кадров в секунду."),
                    {x+4,426,len-8,30},13,muted);
             button(c,{x,477,128,36},91,ru(L"Сбросить"));
+            button(c,{x+137,477,min(190.f,len-368),36},94,ru(L"Показать «hello»"));
             button(c,{x+len-222,477,222,36},92,ru(L"Повторить появление"));
         }else if(page==Gallery){
             const float x=235,len=w-270;

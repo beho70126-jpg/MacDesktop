@@ -1017,4 +1017,6 @@ inline constexpr const wchar_t* words[][LangCount]={
     {L"Из валюты: ",L"З валюти: ",L"Von: ",L"From: ",L"Z meny: ",L"源货币："},
     {L"В валюту: ",L"У валюту: ",L"In: ",L"To: ",L"Na menu: ",L"目标货币："},
     {L"По региону: ",L"За регіоном: ",L"Nach Region: ",L"By region: ",L"Podľa regiónu: ",L"按地区："},
+    {L"Добро пожаловать в MacDesktop",L"Ласкаво просимо до MacDesktop",L"Willkommen bei MacDesktop",L"Welcome to MacDesktop",L"Vitajte v MacDesktope",L"欢迎使用 MacDesktop"},
+    {L"Показать «hello»",L"Показати «hello»",L"„hello“ zeigen",L"Show “hello”",L"Ukázať „hello“",L"显示“hello”"},
 };

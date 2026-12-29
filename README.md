@@ -39,6 +39,7 @@ Languages: English, German, Slovak, Ukrainian, Russian, Chinese.
 | ![App menu](docs/start-dark.png) | ![Control centre](docs/controls.png) |
 | ![Widgets](docs/gadgets.png) | ![Dynamic Island](docs/island.png) |
 | ![Dock on the right](docs/right.png) | ![Notes](docs/notes-dark.png) |
+| ![First start](docs/hello.png) | ![Monitors](docs/monitors.png) |
 
 ## If something goes wrong
 

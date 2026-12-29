@@ -9,6 +9,7 @@
 #include "shoot.h"
 #include "menu.h"
 #include "setup.h"
+#include "hello.h"
 static void clockSample(Canvas& c){
     screensaver(c,1920,1080,L"Пользователь");
     Transform tr(c,at((1920-PowerRow::width*1.35f)/2,1080-160*1.35f,1.35f));powerRow.draw(c);
@@ -257,6 +258,8 @@ static int samples(){
             prefs={};prefs.dark=true;spaceUI.page=LookPage;page.begin();spaceUI.paint(page,1060,640);page.end();page.save(L"previews\\50-look-page.png");
             screen::sample={{{0,0,1920,1080,96},true,1},{{1920,240,1366,768,96},false,2},{{-1080,-300,1080,1920,96},false,3}};
             spaceUI.page=ScreensPage;page.begin();spaceUI.paint(page,1060,640);page.end();page.save(L"previews\\64-monitors.png");screen::sample.clear();
+        spaceUI.page=Animation;page.begin();spaceUI.paint(page,1060,640);page.end();page.save(L"previews\\65-motion-page.png");
+        {Canvas hi(1280,720);Greeting::behind(hi);hi.rt->BeginDraw();{Transform tr(hi,at(184,90,1.2f));Greeting::draw(hi,Greeting::ready);}hi.end();hi.save(L"previews\\66-hello.png");}
             spaceUI.page=Protection;page.begin();spaceUI.paint(page,1060,640);page.end();page.save(L"previews\\57-system-page.png");
             auto day=Moment::of(today);planner.events={{{day.year,day.month,day.day,15,30},L"Врач"},{{day.year,day.month,day.day,19,0},L"Кино с друзьями"},{{day.year,day.month,max(1,day.day-6)},L"Праздник"}};planner.alarms={{7,30,31,true,L""}};
             Canvas month(820,720);month.begin();month.photo({0,0,820,720},6);mirror(month);

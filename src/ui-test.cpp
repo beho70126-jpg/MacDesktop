@@ -288,9 +288,9 @@ static void regression(){
             auto was=today;today.wHour=hour;today.wMinute=hour;prefs.clockFace=face;
             Canvas shot(204,204);shot.begin();{Transform tr(shot,at(12,12));widget(shot,ClockW);}assert(shot.end());today=was;
         }
-        prefs.clockFace=4;prefs.loadRows=5;prefs.disks=6;prefs.money=9;prefs.moneyTo=5;prefs.note=titleKey(L"План");prefs.wallHidden=3;prefs.fileSize=96;
+        prefs.clockFace=4;prefs.loadRows=5;prefs.disks=6;prefs.money=9;prefs.moneyTo=5;prefs.greeted=true;prefs.note=titleKey(L"План");prefs.wallHidden=3;prefs.fileSize=96;
         prefs.save();prefs={};prefs.load();
-        assert(prefs.clockFace==4&&prefs.loadRows==5&&prefs.disks==6&&prefs.money==9&&prefs.moneyTo==5&&prefs.note==titleKey(L"План")&&prefs.wallHidden==3&&prefs.fileSize==96);
+        assert(prefs.clockFace==4&&prefs.loadRows==5&&prefs.disks==6&&prefs.money==9&&prefs.moneyTo==5&&prefs.greeted&&prefs.note==titleKey(L"План")&&prefs.wallHidden==3&&prefs.fileSize==96);
         {
             notes::Book book;notes::Entry a,b;a.title=L"План";a.changed=1;b.title=L"Новая";b.changed=2;book.items={a,b};
             assert(cardNote(book)==0);prefs.note=0;assert(cardNote(book)==1);
@@ -383,7 +383,15 @@ static void regression(){
         rates::perDollar={{"USD",1},{"EUR",.5},{"RUB",100}};
         assert(to(L"10 usd в eur")==L"-");prefs.on[MoneyNet]=true;
         assert(to(L"10 долларов в евро")==L"5"&&to(L"1000 руб в usd")==L"10"&&to(L"3 eur в rub")==L"600");
-        // The currency widget: three at most, never the one they are counted in, never none.
+        // The greeting: every word stays above its caption and only grows, without jumps inside a stroke.
+    for(int lang=0;lang<Greeting::words;lang++){
+        float before=-1;
+        for(auto& s:Greeting::word(lang).strokes){assert(s.at.size()==s.way.size()&&s.way[0]>=before);for(size_t i=1;i<s.way.size();i++)assert(s.way[i]>=s.way[i-1]&&s.way[i]-s.way[i-1]<12);before=s.way.back();}
+        size_t last=0;for(float part:{0.f,.2f,.5f,1.f}){size_t n=0;for(auto& line:Greeting::written(lang,part))for(auto q:line){n++;assert(q.x>12&&q.x<Greeting::width-12&&q.y>12&&q.y<314);}assert(n>last);last=n;}
+    }
+    // The own language first, then all the others once.
+    {set<int> seen;assert(Greeting::spoken(-600)==language()&&Greeting::spoken(0)==language());for(int i=0;i<Greeting::words;i++)seen.insert(Greeting::spoken(i*Greeting::turn+10));assert(seen.size()==size_t(Greeting::words));}
+    // The currency widget: three at most, never the one they are counted in, never none.
     {const Pref was=prefs;prefs.money=0;prefs.moneyTo=3;assert(rates::target()=="RUB"&&(rates::chosen()==vector<int>{0,1,3}));
     rates::choose(7);assert((rates::chosen()==vector<int>{1,3,7}));rates::choose(3);rates::choose(7);rates::choose(1);assert(rates::chosen()==vector<int>{1});
     prefs.moneyTo=0;assert(rates::target()==rates::home());prefs=was;}
@@ -733,6 +741,8 @@ static void regression(){
         startOpen=true;assert(at(900,700));startOpen=false;
         capsule.open=true;assert(at(900,700));prefs.solo=true;assert(!at(900,700));capsule.open=false;
         prefs.panel=false;deskFront=true;assert(!at(sw/2,0));
+        // Over a full-screen program only the Win menu brings it.
+        prefs={};barLayer.wanted=false;full=true;assert(!at(sw/2,0));launcherLayer.wanted=true;assert(at(900,700));launcherLayer.wanted=false;assert(!at(sw/2,0));full=false;
         prefs={};barLayer.wanted=false;
         capsule.hot=0;islandLayer.wanted=true;capsule.player=false;
         overlayProc(dock,WM_TIMER,11,0);assert(capsule.open&&capsule.player);

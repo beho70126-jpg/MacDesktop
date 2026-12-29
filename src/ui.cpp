@@ -16,6 +16,7 @@
 #include "chime.h"
 #include "live.h"
 #include "copies.h"
+#include "hello.h"
 
 int exportPreviews(){return samples();}
 int setupWindow(bool only){static setup::Window w;w.only=only;return w.run();}
@@ -82,9 +83,12 @@ bool arranging=false; // the widgets are being moved on the dimmed desktop
 double launcherShown=0,tapped=-10000;
 bool tapOpened=false;
 bool locked=false;   // Windows shows its own lock screen
+bool greeting=false; // "hello" covers the desktop
 bool askLater=false; // ask for the city once nothing covers the desktop
 int nextMenu=-1;     // the pointer moved to another title while a menu was open
 float startScale=1;
+// Over a full-screen program the bar comes only together with the Win menu and with what is opened from the bar.
+bool barOverFull(){return launcherLayer.wanted||quickLayer.wanted||startOpen||(menuOpen&&barLayer.wanted);}
 void closeQuick(bool immediate=false);
 void closeLauncher(bool immediate=false);
 motion::Tween opening;
@@ -290,7 +294,7 @@ LRESULT islandProc(HWND w,UINT msg,WPARAM a,LPARAM b){
 bool looksUnder(){return prefs.glass||prefs.bar==2;}
 void paintBar(){
     if(!prefs.panel){barAreas.clear();capsule.measure(sw/scale);}
-    if(!prefs.panel||full||showingClock)return;
+    if(!prefs.panel||(full&&!barOverFull())||showingClock)return;
     barLayer.set(bar,0,0,sw,ceil(barHeight()*scale));
     barLayer.dy=-barHeight()*scale;
     auto& c=*barLayer.image;lay(c,looksUnder()?barShot:nullptr,0,0);c.begin();
@@ -467,6 +471,7 @@ void paintWidgets(bool pictureChange,bool rearrange){
 bool barWanted(double t){
     if(!prefs.panel)return false;
     if(menuOpen)return barLayer.wanted;
+    if(full)return barOverFull();
     if(deskFront||startOpen||quickLayer.wanted||launcherLayer.wanted||(capsule.open&&!prefs.solo))return true;
     POINT p{};if(!screen::pointer(&p))return barLayer.wanted;
     float edge=barEdge(sw/scale)*scale;
@@ -529,12 +534,13 @@ void tookUnder(){
 }
 void lookSoon(int ms){if(dock)SetTimer(dock,15,ms,nullptr);}
 void revealBar(double t){
-    if(full||showingClock)return;
+    if(showingClock)return;
     bool want=barWanted(t);
     if(want==barLayer.wanted){barLayer.present(t);return;}
     if(want&&looksUnder()&&!IsWindowVisible(bar)){
         if(takeShot(barShot,openingShot(barPlace())))paintBar();
     }
+    if(want&&full)paintBar(); // nobody has painted it since the program went full screen
     barLayer.aim(want,motion::options.desktop?(want?250:130):0);barLayer.present(t);
     capsule.changed=true;paintCapsule(t);motion::frames.request();
 }
@@ -758,7 +764,7 @@ void replay(){
     fitDesktop(true);
 }
 void updateWindows(){
-    if(!ready||stopping())return;
+    if(!ready||stopping()||greeting)return;
     HWND active=GetForegroundWindow();
     wchar_t type[100]{};GetClassNameW(active,type,100);
     auto isDesk=[&]{return active==GetShellWindow()||!wcscmp(type,L"WorkerW")||!wcscmp(type,L"Progman");};
@@ -817,9 +823,12 @@ void updateWindows(){
     if(showingClock||full){
         // Our Win menu may lie over a game. It closes itself when it loses the focus.
         if(!full)closeLauncher(true);
-        closeQuick(true);hideVolume();paintCapsule(t);
+        if(showingClock||!wasFull)closeQuick(true);
+        hideVolume();paintCapsule(t);
         int ms=full||!desktopAnim?0:190;
-        for(auto* element:{&barLayer,&dockLayer}){element->aim(false,ms);element->present(t);}
+        if(!full||!prefs.panel||!barOverFull())barLayer.aim(false,ms);
+        dockLayer.aim(false,ms);
+        for(auto* element:{&barLayer,&dockLayer})element->present(t);
         for(auto& card:cards){card.aim(false,ms);card.present(t);}
         hideTip(true);closePeek();
         if(full){
@@ -863,9 +872,58 @@ void drawPower(){
     {Transform tr(c,at(0,0,k));powerRow.draw(c);}
     if(c.end())powerLayer.present(motion::now());
 }
+// The first start. The word is written on a small window of its own: the picture under it is drawn only once.
+HWND helloBack=nullptr,helloFront=nullptr;
+motion::Layer helloWall,helloWord;
+double helloFrom=0;
+void takeFocus(HWND w);
+void drawHello(double t){
+    const float k=min({sw/1067.f,sh/600.f,3.f});
+    const int w=ceil(Greeting::width*k),h=ceil(Greeting::height*k);
+    helloWord.set(helloFront,(sw-w)/2,(sh-h)/2-lround(18*k),w,h);
+    auto& c=*helloWord.image;c.begin();
+    {Transform tr(c,at(0,0,k));Greeting::draw(c,motion::options.desktop?float(t-helloFrom):Greeting::ready);}
+    c.end();
+}
+void startHello(){
+    if(greeting||full||showingClock||arranging||screen::second)return;
+    if(!helloBack)helloBack=layer(L"MacDesktop Hello",true,false);
+    if(!helloFront&&helloBack)helloFront=layer(L"MacDesktop Hello Word",true,true,false,helloBack);
+    if(!helloFront)return;
+    closeQuick(true);closeLauncher(true);capsule.unfold(false);hideVolume();
+    const double t=motion::now();greeting=true;helloFrom=t+600;
+    helloWall.set(helloBack,0,0,sw,sh);Greeting::behind(*helloWall.image);
+    helloWall.aim(true,motion::options.desktop?420:0);helloWall.present(t);
+    drawHello(t);helloWord.aim(true,0);helloWord.present(t);
+    SetTimer(helloBack,1,UINT(600+Greeting::all),nullptr); // it goes away by itself: nothing may lock the user out
+    if(!prefs.greeted){prefs.greeted=true;prefs.save();}
+    takeFocus(helloBack);motion::frames.request();
+}
+void endHello(bool now=false){
+    if(!greeting)return;
+    greeting=false;KillTimer(helloBack,1);
+    const double t=motion::now();
+    for(auto* layer:{&helloWord,&helloWall}){layer->aim(false,now||!motion::options.desktop?0:520);layer->present(t);}
+    if(!now)replay();
+    updateWindows();motion::frames.request();
+}
+void helloFrame(double t){
+    if(!helloFront)return;
+    if(greeting&&motion::options.desktop){drawHello(t);motion::frames.request();}
+    helloWall.present(t);helloWord.present(t);
+    if(greeting||helloWall.dirty||helloWord.dirty)return;
+    helloWord={};helloWall={};
+    for(HWND* w:{&helloFront,&helloBack})DestroyWindow(exchange(*w,nullptr));
+}
+LRESULT helloProc(HWND w,UINT msg,WPARAM a,LPARAM b){
+    if(msg==WM_CLOSE||msg==WM_LBUTTONDOWN||msg==WM_RBUTTONDOWN||msg==WM_KEYDOWN||msg==WM_TIMER||
+       (msg==WM_ACTIVATEAPP&&!a&&motion::now()>helloFrom+900)){endHello();return 0;}
+    return DefWindowProcW(w,msg,a,b);
+}
 bool heard=false; // the process of another monitor asks for it: no answer is needed
 void clockMode(bool value){
     if(value==showingClock)return;
+    if(value)endHello(true);
     showingClock=value;if(!heard)screen::tell(value?screen::ClockOn:screen::ClockOff); // on all monitors at once
     if(value){fold.clear();clockPaint();powerRow.hot=-1;drawPower();}
     else {paintBar();paintDock();paintWidgets();}
@@ -1169,7 +1227,7 @@ void say(const wchar_t* text,wchar_t glyph,Color tone=0x76deaa){capsule.report(t
 void bringForward(HWND w){if(IsIconic(w))ShowWindowAsync(w,SW_RESTORE);takeFocus(w);}
 void showWindows(){
     if(deck.open){deck.hide();return;}
-    if(full||showingClock||arranging||menuOpen)return;
+    if(full||showingClock||arranging||menuOpen||greeting)return;
     closeQuick(true);closeLauncher(true);closePeek();hideTip(true);hideVolume();
     deck.choose=bringForward;
     if(deck.show(openWindows(),false,scale,sw,sh,motion::options.desktop))takeFocus(deck.w);
@@ -1573,7 +1631,7 @@ void startWeather(){
     meteo::update(dock);
 }
 void askCity(){
-    meteo::asking=true;askLater=full||showingClock||locked;
+    meteo::asking=true;askLater=full||showingClock||locked||greeting;
     if(askLater)return;
     prefs.asked=true;prefs.save();
     showSpace(WeatherPage);spaceUI.focus=24;redraw();
@@ -1680,6 +1738,7 @@ void invoke(int id,bool dbl){
     }
     if(id>=840&&id<845){prefs.iconSize=Space::iconSizes[id-840];prefs.save();fitDesktop();updateWindows();redraw();return;}
     if(id==144){prefs.resetPosition();prefs.save();paintWidgets(false,true);redraw();return;}
+    if(id==94)return startHello();
     if(id>=80&&id<=92){
         auto& m=motion::options;
         if(id<=82)m.speed=id-80;
@@ -2344,7 +2403,7 @@ void takeFocus(HWND w){
     SetFocus(w);
 }
 void showLauncher(){
-    if(!startPanel||showingClock||arranging)return;
+    if(!startPanel||showingClock||arranging||greeting)return;
     if(launcherLayer.wanted){leaveLauncher();return;}
     bool seen=popup&&IsWindowVisible(popup);
     hideVolume();closeQuick(true);capsule.unfold(false);
@@ -2881,18 +2940,21 @@ void frame(){
     using namespace motion;
     double t=now();
     frames.previous=t;frames.pending=false;
+    helloFrame(t);
     auto menuFrame=[&]{
         if(launcherLayer.wanted&&launcher.glide.active(t)){drawLauncher();frames.request();}
         else launcherLayer.present(t);
     };
-    if(full){fadeWindow(t,true);if(prefs.islandFull)paintCapsule(t);menuFrame();return;}
+    auto quickFrame=[&]{
+        if(quickMoving&&quickLayer.wanted){
+            quickMoving=quick.hover.active(t)||quick.marker.active(t);drawQuick();
+            if(quickMoving)frames.request();
+        }else {quickMoving=false;quickLayer.present(t);}
+    };
+    if(full){fadeWindow(t,true);if(prefs.islandFull)paintCapsule(t);quickFrame();menuFrame();barLayer.present(t);return;}
     paintCapsule(t);
     if(soundLayer.dirty||volumeMoving){volumeMoving=volume.level.active(t);paintVolume(t);}
-    if(quickMoving&&quickLayer.wanted){
-        quickMoving=quick.hover.active(t)||quick.marker.active(t);drawQuick();
-        if(quickMoving)frames.request();
-    }else {quickMoving=false;quickLayer.present(t);}
-    menuFrame();
+    quickFrame();menuFrame();
     bool updateDock=dockMoving&&(dockLayer.wanted||dockLayer.dirty);
     bool updateBar=barMoving&&prefs.panel&&!showingClock;
     if(dockMoving){
@@ -3079,7 +3141,7 @@ void tick(){
     // Without the focus the menu would not notice a click elsewhere.
     if(launcherLayer.wanted&&GetForegroundWindow()!=startPanel&&motion::now()-launcherShown>700)closeLauncher();
     if(auto m=menu::Modal::open;m&&m->closeOnLeave&&GetForegroundWindow()!=m->w)m->finish(0);
-    if(askLater&&!full&&!showingClock&&!locked)askCity();
+    if(askLater&&!full&&!showingClock&&!locked&&!greeting)askCity();
     SYSTEMTIME next;GetLocalTime(&next);
     bool minute=next.wMinute!=today.wMinute||next.wHour!=today.wHour||next.wDay!=today.wDay;
     bool newDay=next.wDay!=today.wDay;today=next;
@@ -3165,6 +3227,7 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
     if(w==startPanel)return launcherProc(w,msg,a,b);
     if(w==island)return islandProc(w,msg,a,b);
     if(w==arrangeWindow)return arrangeProc(w,msg,a,b);
+    if(w&&(w==helloBack||w==helloFront))return helloProc(w,msg,a,b);
     if(w==glanceWindow){
         if(msg==WM_APP+33&&glanceLayer.wanted){drawGlance();return 0;}
         if(msg==WM_LBUTTONUP){closeGlance();return 0;}
@@ -3279,7 +3342,7 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
             senseKeys();
             revealDock();revealBar(motion::now());watchCorners();
             // Look at the pointer often only while something is waiting for it to leave.
-            int rate=(full||gameAway)&&prefs.on[GameMode]&&!launcherLayer.wanted&&!islandLayer.wanted?200:(barLayer.wanted&&!deskFront)||(prefs.autoHide&&dockLayer.wanted)?15:48;
+            int rate=(full||gameAway)&&prefs.on[GameMode]&&!launcherLayer.wanted&&!islandLayer.wanted&&!barLayer.wanted?200:(barLayer.wanted&&!deskFront)||(prefs.autoHide&&dockLayer.wanted)?15:48;
             if(rate!=pollRate)SetTimer(dock,5,pollRate=rate,nullptr);
         }
         if(a==2){
@@ -3409,7 +3472,7 @@ LRESULT CALLBACK overlayProc(HWND w,UINT msg,WPARAM a,LPARAM b){
     case screen::message:hear(int(a),int(b));return 0;
     case WM_DPICHANGED:if(screen::second)return 0; // our windows come here from the primary monitor, one by one. The place itself is fixed
         [[fallthrough]];
-    case WM_DISPLAYCHANGE:SetTimer(dock,4,300,nullptr);return 0;
+    case WM_DISPLAYCHANGE:endHello(true);SetTimer(dock,4,300,nullptr);return 0;
     case WM_CLOSE:if(screen::second)reopen=true;else SetEvent(stopEvent);return 0; // the main process lets the copy go
     }
     return DefWindowProcW(w,msg,a,b);
@@ -3498,6 +3561,7 @@ int ui(DWORD pid,const wchar_t* place){
     feedCards();
     audioDevice.attach(dock,motion::now());
     capsule.power(motion::now());theme();notify();setWallpaper();fitDesktop(true);updateWindows();
+    if(!prefs.greeted)startHello(); // also once for those who had the program before it could greet
     startWeather();syncTray();
     SetTimer(dock,3,400,nullptr);
     if(!screen::second){startWatch.attach(dock);syncWin();copies.sync(prefs.on[AllScreens]);}
@@ -3527,10 +3591,10 @@ int ui(DWORD pid,const wchar_t* place){
     for(HWND w:{deck.w,shade.w})if(w)DestroyWindow(w);
     transfer.stop();privacy.stop();warning=nullptr;menu::frame=nullptr;WTSUnRegisterSessionNotification(dock);wallpaper::hide();transport::stop();audioDevice.clear();spaceUI.listing.cancel();UnhookWinEvent(hook);startWatch.detach();taskbar(false);
     Shell_NotifyIconW(NIM_DELETE,&tray);motion::frames.stop();fold.clear();transition.finish();workImage.reset();
-    for(auto* layer:{&dockLayer,&soundLayer,&islandLayer,&quickLayer,&launcherLayer,&tipLayer,&powerLayer,&arrangeLayer,&clockLayer,&barLayer,&glanceLayer})*layer={};
+    for(auto* layer:{&dockLayer,&soundLayer,&islandLayer,&quickLayer,&launcherLayer,&tipLayer,&powerLayer,&arrangeLayer,&clockLayer,&barLayer,&glanceLayer,&helloWord,&helloWall})*layer={};
     for(auto& card:cards)card={};
     DestroyWindow(fold.overlay);
-    for(auto w:{settings,island,soundWindow,popup,startPanel,menuOwner,arrangeWindow,powerWindow,clockWindow,bar,tip,glanceWindow})if(w)DestroyWindow(w);
+    for(auto w:{settings,island,soundWindow,popup,startPanel,menuOwner,arrangeWindow,powerWindow,clockWindow,bar,tip,glanceWindow,helloFront,helloBack})if(w)DestroyWindow(w);
     for(auto w:widgets)if(w)DestroyWindow(w);
     DestroyWindow(dock);
     stopGraphics();CoUninitialize();

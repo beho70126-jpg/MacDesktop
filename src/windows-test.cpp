@@ -278,6 +278,12 @@ static void run(){
     meteo::city=L"Город";meteo::current.code=3;capsule.changed=true;paintCapsule(motion::now());pump(300);
     assert(capsule.hit(350+44+20,22)==Capsule::Side&&capsule.hit(350,20)==0);
     meteo::city.clear();meteo::current={};prefs.solo=false;barLayer.wanted=true;
+    {
+        const bool panel=exchange(prefs.panel,true);full=true;barLayer.cancel();revealBar(motion::now());pump(60);assert(!IsWindowVisible(bar));
+        launcherLayer.wanted=true;revealBar(motion::now());pump(400);assert(IsWindowVisible(bar)&&barLayer.wanted);
+        launcherLayer.wanted=false;revealBar(motion::now());pump(400);assert(!IsWindowVisible(bar)&&!barLayer.wanted);
+        full=false;prefs.panel=panel;barLayer.wanted=true;
+    }
     puts("PASS capsule on its own, over a full-screen program and with the second circle");
     {
         arrangeWindow=layer(L"Test Arrange",true,false);settings=layer(L"Test Settings",false);dock=layer(L"Test Dock");
@@ -296,6 +302,14 @@ static void run(){
         auto b=ArrangePanel::button(0,sw,sh);
         SendMessageW(arrangeWindow,WM_LBUTTONUP,0,MAKELPARAM(int(b.x+20),int(b.y+20)));pump(600);
         assert(!arranging&&prefs.widgetX[0]>0&&cards[0].x>600);
+        // The greeting: written on its own, gone after a key or a click, and nothing of it stays.
+        for(int way=0;way<2;way++){
+            prefs.greeted=false;startHello();assert(prefs.greeted&&greeting&&IsWindowVisible(helloBack)&&above(helloFront,helloBack));showLauncher();assert(!launcherLayer.wanted);
+            pump(900);assert(greeting);
+            if(way)SendMessageW(helloFront,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(5,5));else SendMessageW(helloBack,WM_KEYDOWN,VK_SPACE,0);
+            assert(!greeting);pump(900);assert(!helloBack&&!helloFront&&!helloWall.image&&!helloWord.image);
+        }
+        startHello();endHello(true);pump(60);assert(!greeting&&!helloBack);
         prefs.resetPosition();arrangeLayer={};dockLayer={};CloseHandle(stopEvent);stopEvent=nullptr;
         DestroyWindow(arrangeWindow);DestroyWindow(settings);DestroyWindow(dock);arrangeWindow=settings=dock=nullptr;
         puts("PASS widget editor on the desktop: drag, Esc and save");
