@@ -30,7 +30,7 @@ struct Launcher {
     static constexpr float width=900,height=672;
     static constexpr int columns=7,rows=4;
     static constexpr float cellW=118,cellH=108,top=98;
-    enum {Lock=2,Sleep,Restart,Shutdown,NativeStart,Options,Folder,Back,Often=500};
+    enum {Clear,Field,Lock,Sleep,Restart,Shutdown,NativeStart,Options,Folder,Back,Often=500};
     struct App {wstring name,id;};
     // The user's own folders of programs. In the view a folder is Folders + its number.
     struct Group {wstring name;vector<wstring> ids;};
@@ -74,13 +74,28 @@ struct Launcher {
     vector<pair<Box,int>> buttons;
     wstring query;
     int selected=-1,hot=-1,scroll=0,wheelRest=0;
+    bool typing=false;double caretFrom=0; // the search line is in use; the caret blinks from here
     motion::Tween glide;
     Thumbs icons;
     shared_ptr<Shared> shared=make_shared<Shared>();
 
     static bool noise(const wstring& name){
-        for(auto word:{L"uninstall",L"видалити ",L"видалення ",L"деінстал",L"deinstall",L"entfernen",L"odinštal",L"odstrániť ",L"卸载",L"удалить ",L"удаление ",L"деинстал"})if(StrStrIW(name.c_str(),word))return true;
+        for(auto word:{L"uninstall",L"видалити ",L"видалення ",L"деінстал",L"deinstall",L"entfernen",L"odinštal",L"odstrániť ",L"卸载",L"удалить ",L"удаление ",L"деинстал",L"module docs",L"release notes",L"readme"})if(StrStrIW(name.c_str(),word))return true;
         return false;
+    }
+    // Help, licences and web pages that installers put among the programs.
+    static bool paper(const wstring& id){
+        if(!StrCmpNIW(id.c_str(),L"http://",7)||!StrCmpNIW(id.c_str(),L"https://",8))return true;
+        if(id.find(L'\\')==wstring::npos)return false; // a name of a program, not a file
+        const auto end=PathFindExtensionW(id.c_str());
+        for(auto e:{L".txt",L".htm",L".html",L".url",L".chm",L".hlp",L".pdf",L".rtf",L".doc",L".docx",L".md",L".xml",L".log",L".ini"})if(!_wcsicmp(end,e))return true;
+        return false;
+    }
+    // Leaves only programs. The 32-bit copy of a part of Windows goes too when the usual one is there.
+    static void tidy(vector<App>& all){
+        static const wstring usual=L"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}",old=L"{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}"; // System32 and SysWOW64
+        set<wstring> known;for(auto& a:all)known.insert(a.id);
+        erase_if(all,[&](auto& a){return noise(a.name)||paper(a.id)||(a.id.starts_with(old)&&known.count(usual+a.id.substr(old.size())));});
     }
     static vector<App> installed(){
         vector<App> out;
@@ -91,11 +106,11 @@ struct Launcher {
             while(list->Next(1,&item,nullptr)==S_OK){
                 PWSTR name=nullptr,id=nullptr;
                 if(SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY,&name))&&
-                   SUCCEEDED(item->GetDisplayName(SIGDN_PARENTRELATIVEPARSING,&id))&&!noise(name))out.push_back({name,id});
+                   SUCCEEDED(item->GetDisplayName(SIGDN_PARENTRELATIVEPARSING,&id)))out.push_back({name,id});
                 CoTaskMemFree(name);CoTaskMemFree(id);drop(item);
             }
         }
-        drop(list);drop(folder);
+        drop(list);drop(folder);tidy(out);
         sort(out.begin(),out.end(),[](auto& a,auto& b){return StrCmpLogicalW(a.name.c_str(),b.name.c_str())<0;});
         return out;
     }
@@ -119,22 +134,52 @@ struct Launcher {
         {lock_guard lock(shared->guard);if(!shared->done)return;shared->done=false;apps=move(shared->result);}
         int keep=selected;match();if(keep<int(view.size()))selected=keep;
     }
+    // 0: the name begins with the text, 1: every word of the text begins a word of the name, 2: all are somewhere in it, -1: they are not.
+    static int fit(const wstring& name,const wstring& text){
+        if(!StrCmpNIW(name.c_str(),text.c_str(),int(text.size())))return 0;
+        int out=1;
+        for(size_t i=0;i<text.size();){
+            const size_t end=min(text.find(L' ',i),text.size());const auto word=text.substr(i,end-i);i=end+1;
+            if(word.empty())continue;
+            bool any=false,start=false;
+            for(auto at=name.c_str();!start&&(at=StrStrIW(at,word.c_str()));at++){any=true;start=at==name.c_str()||!IsCharAlphaNumericW(at[-1]);}
+            if(!any)return -1;
+            if(!start)out=2;
+        }
+        return out;
+    }
+    // The programs for this text: the ones in use first, then the closest and shortest names.
+    vector<int> found(const wstring& text)const{
+        vector<tuple<bool,int,int,size_t,int>> all;
+        for(int i=0;i<int(apps.size());i++)if(int f=fit(apps[i].name,text);f>=0){
+            auto used=usage.count.find(apps[i].id);
+            all.push_back({f==2,used==usage.count.end()?0:-used->second,f,apps[i].name.size(),i});
+        }
+        sort(all.begin(),all.end());vector<int> out;for(auto& a:all)out.push_back(get<4>(a));
+        return out;
+    }
     void match(){
         view.clear();often.clear();
-        if(!query.empty())inside=-1;
+        if(!query.empty()){inside=-1;view=found(query);}
         else{
             for(auto& id:usage.top(3))if(auto a=appOf(id))often.push_back(int(a-apps.data()));
             if(inside<0)for(int g=0;g<int(groups.size());g++)view.push_back(Folders+g);
-        }
-        // Names that begin with the query come first.
-        for(bool start:{true,false})for(int i=0;i<int(apps.size());i++){
-            bool begins=!query.empty()&&StrCmpNIW(apps[i].name.c_str(),query.c_str(),int(query.size()))==0;
-            if(query.empty()&&groupOf(apps[i].id)!=inside)continue;
-            if(query.empty()?!start:start?begins:!begins&&StrStrIW(apps[i].name.c_str(),query.c_str()))view.push_back(i);
+            for(int i=0;i<int(apps.size());i++)if(groupOf(apps[i].id)==inside)view.push_back(i);
         }
         selected=query.empty()||view.empty()?-1:0;scroll=0;glide.snap(0);
     }
-    void reset(){query.clear();inside=-1;hot=-1;wheelRest=0;match();}
+    // A long name takes two lines.
+    static const pair<wstring,wstring>& lines(const wstring& name){
+        static map<wstring,pair<wstring,wstring>> known;
+        auto [it,fresh]=known.try_emplace(name,name,L"");
+        if(fresh&&Canvas::textWidth(name,12.5f,500)>cellW-8)
+            for(size_t cut=name.rfind(L' ');cut!=wstring::npos&&cut;cut=name.rfind(L' ',cut-1)){
+                it->second={name.substr(0,cut),name.substr(cut+1)};
+                if(Canvas::textWidth(it->second.first,12.5f,500)<=cellW-8)break;
+            }
+        return it->second;
+    }
+    void reset(){typing=false;query.clear();inside=-1;hot=-1;wheelRest=0;match();}
     int last()const{return max(0,(int(view.size())+columns-1)/columns-rows);}
     void scrollTo(int row,double t){
         scroll=clamp(row,0,last());glide.aim(t,float(scroll),motion::options.desktop?170:0);
@@ -165,7 +210,14 @@ struct Launcher {
         Box search{width/2-210,30,420,44};
         c.box(search,22,dark?white:0xffffff,dark?.10f:.5f);c.box(search,22,fg,.12f,1);
         c.sym(0xe721,{search.x+12,30,34,44},17,muted);
-        c.text(query.empty()?ru(L"Поиск программ"):query+L"│",{search.x+50,30,350,44},17,query.empty()?muted:fg,450);
+        if(typing||!query.empty())c.box(search,22,accent,.8f,1.6f);
+        if(query.empty())c.text(ru(L"Поиск программ"),{search.x+54,30,322,44},17,muted,450);
+        else{
+            Box b{search.x+search.w-37,38,28,28};buttons.push_back({b,Clear});
+            c.dot(b.x+14,b.y+14,10,fg,hot==Clear?.30f:.16f);c.sym(0xe711,b,8,fg);
+        }
+        if(typing||!query.empty())c.typed(query,{search.x+50,30,322,44},17,fg,fg,450,fmod(max(0.,t-caretFrom),1060.)<560);
+        buttons.push_back({search,Field});
         float pos=glide.value(t),left=(width-columns*cellW)/2,bottom=top+rows*cellH;
         c.rt->PushAxisAlignedClip({14,top-4,width-14,bottom},D2D1_ANTIALIAS_MODE_ALIASED);
         for(int n=max(0,int(pos))*columns;n<int(view.size());n++){
@@ -199,7 +251,9 @@ struct Launcher {
                 c.grad(pic,14,0x7f8cff,0x4a55c8,1,1,true);
                 c.text(app.name.substr(0,1),pic,24,white,650,1);
             }
-            c.text(app.name,{x+7,y+69,cellW-14,24},12.5f,n==selected?white:fg,500,1);
+            const auto& [one,two]=lines(app.name);
+            c.text(one,{x+4,y+(two.empty()?69:65),cellW-8,two.empty()?24.f:17.f},12.5f,n==selected?white:fg,500,1);
+            c.text(two,{x+4,y+81,cellW-8,17},12.5f,n==selected?white:fg,500,1);
         }
         c.rt->PopAxisAlignedClip();
         if(view.empty()){

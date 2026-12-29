@@ -2495,6 +2495,10 @@ void launcherAction(int id){
         wstring app=launcher.apps[launcher.often[id-Launcher::Often]].id;
         closeLauncher();openApp(app);return;
     }
+    if(id==Launcher::Field||id==Launcher::Clear){
+        if(id==Launcher::Clear){launcher.query.clear();launcher.match();}
+        launcher.typing=true;launcher.caretFrom=motion::now();SetTimer(startPanel,2,530,nullptr);drawLauncher();return;
+    }
     if(id==Launcher::Back){launcher.inside=-1;launcher.match();drawLauncher();return;}
     if(id<Launcher::Lock)return;
     closeLauncher(id!=Launcher::NativeStart);
@@ -2539,6 +2543,7 @@ LRESULT launcherProc(HWND w,UINT msg,WPARAM key,LPARAM pos){
     // Another window that is still closing may take the focus right back. A click elsewhere is deliberate.
     if(msg==WM_ACTIVATE&&LOWORD(key)==WA_INACTIVE&&launcherLayer.wanted&&motion::now()-launcherShown<600&&
        !(GetAsyncKeyState(VK_LBUTTON)&0x8000)){SetTimer(w,1,60,nullptr);return 0;}
+    if(msg==WM_TIMER&&key==2){if(launcherLayer.wanted&&launcher.typing)drawLauncher();else KillTimer(w,2);return 0;}
     if(msg==WM_TIMER){KillTimer(w,1);if(launcherLayer.wanted&&GetForegroundWindow()!=w)takeFocus(w);return 0;}
     if(msg==WM_CLOSE||msg==WM_CANCELMODE||(msg==WM_ACTIVATE&&LOWORD(key)==WA_INACTIVE)){closeLauncher();return 0;}
     if(!launcherLayer.wanted)return DefWindowProcW(w,msg,key,pos);
@@ -2554,7 +2559,7 @@ LRESULT launcherProc(HWND w,UINT msg,WPARAM key,LPARAM pos){
         if(key==8&&!q.empty())q.pop_back();
         else if(key>=32&&key!=127&&q.size()<64&&(key!=32||!q.empty()))q+=wchar_t(key);
         else return 0;
-        launcher.match();drawLauncher();return 0;
+        launcher.match();launcher.typing=true;launcher.caretFrom=motion::now();SetTimer(w,2,530,nullptr);drawLauncher();return 0;
     }
     if(msg==WM_MOUSEWHEEL){launcher.wheel(GET_WHEEL_DELTA_WPARAM(key),motion::now());motion::frames.request();drawLauncher();return 0;}
     if(msg==WM_LBUTTONUP){
@@ -2573,7 +2578,7 @@ LRESULT launcherProc(HWND w,UINT msg,WPARAM key,LPARAM pos){
     }
     if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
         int id=msg==WM_MOUSELEAVE?-1:launcher.hit(x,y);
-        if(msg==WM_MOUSEMOVE){hoverWatch(w);SetCursor(LoadCursorW(nullptr,id<0?IDC_ARROW:IDC_HAND));}
+        if(msg==WM_MOUSEMOVE){hoverWatch(w);SetCursor(LoadCursorW(nullptr,id<0?IDC_ARROW:id==Launcher::Field?IDC_IBEAM:IDC_HAND));}
         if(id!=launcher.hot){launcher.hot=id;drawLauncher();}
         return 0;
     }

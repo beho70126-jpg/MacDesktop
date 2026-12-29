@@ -212,10 +212,8 @@ static vector<Found> findAll(const wstring& query,bool deep){
     if(text.empty())return out;
     if(auto v=calculate(text))out.push_back({Found::Copy,neat(*v,12),ru(L"Enter: копировать"),neat(*v,12),0xe8ef});
     else if(auto a=convertUnits(text))out.push_back({Found::Copy,a->title,a->note,a->copy,0xe8ef});
-    for(int start=1,n=0;start>=0;start--)for(auto& app:launcher.apps){
-        auto at=StrStrIW(app.name.c_str(),text.c_str());
-        if(at&&(at==app.name.c_str())==bool(start)&&n<5){out.push_back({Found::Program,app.name,ru(L"Программа"),app.id});n++;}
-    }
+    auto programs=launcher.found(text);if(programs.size()>5)programs.resize(5);
+    for(int i:programs)out.push_back({Found::Program,launcher.apps[i].name,ru(L"Программа"),launcher.apps[i].id});
     if(text.size()>1)for(auto& c:commands)if(StrStrIW(c.name,text.c_str())||StrStrIW(c.words,text.c_str()))
         out.push_back({Found::Do,c.name,ru(L"Команда"),L"",c.glyph,c.id});
     if(!deep)return out;

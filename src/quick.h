@@ -252,7 +252,7 @@ struct Quick {
         if(query.empty())c.text(ru(L"Программы, файлы, 12*7, 5 км"),{80,21,520,50},22,muted,400);
         else{
             float w=Canvas::textWidth(query,22,450);auto more=rest();
-            c.text(query,{80,21,520,50},22,fg,450);c.line(82+w,34,82+w,59,1.6f,accentColor());
+            c.typed(query,{80,21,520,50},22,fg,accentColor(),450);
             if(w<440)c.text(more.empty()?L"":more+ru(L"  —  Открыть"),{84+w,21,516-w,50},22,muted,400,0,.75f);
         }
         float x=30;

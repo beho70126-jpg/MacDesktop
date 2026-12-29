@@ -237,8 +237,9 @@ struct Space {
         area(c,b,id);
         c.box(b,8,fg,.06);if(focus==id)c.box(b,8,accent,.8,2);
         c.sym(id==24?0xE707:0xE721,{b.x+6,b.y,26,b.h},14,muted);
-        if(focus==id)value+=L"│";
-        c.text(value.empty()?placeholder:value,{b.x+36,b.y,b.w-44,b.h},14,value.empty()?muted:fg);
+        const Box line{b.x+36,b.y,b.w-44,b.h};
+        if(value.empty())c.text(placeholder,line,14,muted);
+        if(focus==id)c.typed(value,line,14,fg,accent);else c.text(value,line,14,fg);
     }
     void paint(Canvas& c,float w,float h,double time=motion::now()){
         paintTime=time;
@@ -871,8 +872,9 @@ struct Space {
             count=int(renaming.list.size());
             c.box({x,54,len-250,33},8,fg,.06f);if(focus==25)c.box({x,54,len-250,33},8,accent,.8f,2);
             area(c,{x,54,len-250,33},25);
-            auto shown=renaming.pattern+(focus==25?L"│":L"");
-            c.text(shown.empty()?ru(L"Отпуск ##"):shown,{x+12,54,len-274,33},14,shown.empty()?muted:fg);
+            const Box line{x+12,54,len-274,33};auto& shown=renaming.pattern;
+            if(shown.empty())c.text(ru(L"Отпуск ##"),line,14,muted);
+            if(focus==25)c.typed(shown,line,14,fg,accent);else c.text(shown,line,14,fg);
             bool done=!renaming.made.empty();
             button(c,{w-256,54,240,33},done?902:renaming.pattern.empty()?0:901,done?ru(L"Вернуть старые имена"):ru(L"Переименовать: ")+to_wstring(count),!done&&!renaming.pattern.empty());
         }else{

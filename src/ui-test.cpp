@@ -436,6 +436,20 @@ static void regression(){
         quick.query=L"вега";quick.match();assert(quick.found[0].kind==Found::Program&&quick.matches[0]==Quick::Other);
         quick.query=L"6*7";quick.match();assert(quick.matches[0]==Quick::Other&&quick.found[0].value==L"42");
         quick.query.clear();quick.match();assert(quick.found.size()==2&&quick.matches[0]==Quick::Other&&quick.matches.size()>9);
+        {
+            // Only programs are left, and the search puts the closest and the used ones first.
+            const wstring sys=L"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\",wow=L"{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\\";
+            vector<Launcher::App> all={{L"Power Automate",L"a!b"},{L"Developer PowerShell",L"d"},{L"Windows PowerShell",sys+L"powershell.exe"},{L"Windows PowerShell (x86)",wow+L"powershell.exe"},
+                {L"Только 32",wow+L"only.exe"},{L"Node.js website",L"https://nodejs.org/"},{L"Справка",L"C:\\a\\help.CHM"},{L"Лицензия",L"C:\\a\\l.rtf"},{L"Службы",sys+L"services.msc"},
+                {L"Игра",L"steam://rungameid/1"},{L"Чтец",L"Company.Pdf"},{L"Uninstall Node.js",L"u"},{L"Empowered",L"e"}};
+            Launcher::tidy(all);assert(all.size()==8&&none_of(all.begin(),all.end(),[](auto& a){return a.name==L"Windows PowerShell (x86)"||a.name==L"Справка";}));
+            launcher.apps=all;usage={};auto names=[&](const wchar_t* text){wstring out;for(int i:launcher.found(text))out+=launcher.apps[i].name+L";";return out;};
+            assert(names(L"power")==L"Power Automate;Windows PowerShell;Developer PowerShell;Empowered;");
+            assert(names(L"win pow")==L"Windows PowerShell;"&&names(L"нет такого").empty());
+            usage.count[sys+L"powershell.exe"]=3;assert(names(L"power").starts_with(L"Windows PowerShell;Power Automate;"));
+            auto& cut=Launcher::lines(L"Интегрированная среда сценариев");assert(!cut.second.empty()&&cut.first+L" "+cut.second==L"Интегрированная среда сценариев");
+            assert(Launcher::lines(L"Paint").second.empty());
+        }
         launcher.apps.clear();usage={};launcher.reset();quick={};DeleteFileW(Usage::path().c_str());DeleteFileW(Launcher::groupPath().c_str());
         puts("PASS often used programs, folders of programs and mixed search results");
     }

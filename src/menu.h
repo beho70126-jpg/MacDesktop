@@ -264,11 +264,7 @@ struct Prompt : Modal {
         c.text(hint,{pad+24,pad+46,width-48,24},13,muted,450);
         Box field{pad+24,pad+80,width-48,40};
         c.box(field,11,prefs.dark?0x16171f:0xffffff,.9f);c.box(field,11,tone,.8f,1.5f);
-        c.clipped(field,11,[&]{
-            // The end of a long line stays in sight.
-            float len=textWidth(text+L"|",15,500),x=field.x+14-max(0.f,len-field.w+30);
-            c.text(text+L"│",{x,field.y,max(len+40,field.w-20),field.h},15,fg,500);
-        });
+        c.typed(text,{field.x+14,field.y,field.w-28,field.h},15,fg,tone,500);
         const wchar_t* names[]={ru(L"Готово"),ru(L"Отмена")};
         for(int i=0;i<2;i++){
             Box b=button(i);if(i)c.box(b,11,fg,.10f);else c.grad(b,11,tone,tone,1,.88f);

@@ -218,6 +218,14 @@ struct Canvas {
                             align==1?DWRITE_TEXT_ALIGNMENT_CENTER:DWRITE_TEXT_ALIGNMENT_TRAILING);
         rt->DrawText(str.c_str(),str.size(),f,b.rect(),color(c,alpha),D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
+    // A line that is being typed: the caret stands right after the last letter, the end of a long line stays in sight.
+    void typed(const wstring& str,Box b,float size,Color c,Color tone,int weight=400,bool caret=true){
+        const float w=textWidth(str,size,weight),x=b.x-max(0.f,w+4-b.w),at=x+w+1,mid=b.y+b.h/2;
+        rt->PushAxisAlignedClip(b.rect(),D2D1_ANTIALIAS_MODE_ALIASED);
+        text(str,{x,b.y,w+size,b.h},size,c,weight);
+        if(caret)line(at,mid-size*.62f,at,mid+size*.62f,max(1.4f,size*.08f),tone);
+        rt->PopAxisAlignedClip();
+    }
     static float textWidth(const wstring& str,float size,int weight=400,const wchar_t* family=L"Segoe UI"){
         IDWriteTextFormat* f=nullptr;IDWriteTextLayout* l=nullptr;DWRITE_TEXT_METRICS m{};
         if(!str.empty()&&SUCCEEDED(fonts->CreateTextFormat(family,nullptr,DWRITE_FONT_WEIGHT(weight),

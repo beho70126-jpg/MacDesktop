@@ -443,6 +443,10 @@ static void run(){
     launcher.apps={{L"Калькулятор",L"a"},{L"Paint",L"b"},{L"Мой Paint",L"c"}};launcher.shared->running=true;
     showLauncher();pump(300);
     assert(launcherLayer.wanted&&IsWindowVisible(startPanel)&&launcher.view.size()==3&&launcher.selected==-1);
+    // A click on the search line brings the caret, the cross clears the line.
+    auto tap=[&](float x,float y){SendMessageW(startPanel,WM_LBUTTONUP,0,MAKELPARAM(int(x*startScale),int(y*startScale)));};
+    assert(!launcher.typing);tap(Launcher::width/2,52);assert(launcher.typing&&launcherLayer.wanted);
+    SendMessageW(startPanel,WM_CHAR,L'm',0);tap(Launcher::width/2+187,52);assert(launcher.query.empty()&&launcher.typing&&launcher.view.size()==3);
     for(wchar_t ch:wstring(L"paint"))SendMessageW(startPanel,WM_CHAR,ch,0);
     assert(launcher.view==vector<int>({1,2})&&launcher.selected==0);
     SendMessageW(startPanel,WM_KEYDOWN,VK_RIGHT,0);assert(launcher.selected==1);
