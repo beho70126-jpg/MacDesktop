@@ -125,7 +125,8 @@ struct GlassMath {
                     // Blue breaks a little more than red.
                     float extra=shift*(ch==0?.10f:ch==2?-.10f:0),a=sx-nx*extra,b=sy-ny*extra;
                     // Clear at the rim, where the light turns, and misty in the middle, where the letters are.
-                    const float mist=look.frost*(1-.85f*q*q*q),s=sharpAt(a,b,ch),m=softAt(a,b,ch);c[ch]=s+(m-s)*mist;
+                    // At the very edge many points fall into one: small letters would break into coloured dots there.
+                    const float crowd=bend/rim*q/sqrtf(max(.02f,1-q*q)),mist=max(look.frost*(1-.85f*q*q*q),clamp((crowd-.6f)/1.2f,0.f,1.f)),s=sharpAt(a,b,ch),m=softAt(a,b,ch);c[ch]=s+(m-s)*mist;
                 }
                 float gray=c[0]*.11f+c[1]*.59f+c[2]*.30f;
                 // Pale colours come alive, strong ones stay: pushed further they would tear into spots.

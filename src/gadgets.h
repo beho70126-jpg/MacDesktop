@@ -41,6 +41,22 @@ static string home(){
         string out;for(auto p=s;*p&&out.size()<3;p++)out+=char(*p);return out;}();
     return code;
 }
+static string target(){return prefs.moneyTo?moneyCodes[prefs.moneyTo-1]:home();}
+constexpr size_t rows=3; // the card has room for three
+// What the card shows, as numbers in the list of codes.
+static vector<int> chosen(){
+    vector<int> out;const string to=target();
+    for(int i=0;i<int(size(moneyCodes))&&out.size()<rows;i++)if((prefs.money?prefs.money>>i&1:i<4)&&moneyCodes[i]!=to)out.push_back(i);
+    return out;
+}
+// Adds a currency or takes it away. The first one makes room when there are three already, the last one stays.
+static void choose(int i){
+    auto now=chosen();int bits=0;const auto at=find(now.begin(),now.end(),i);
+    if(at!=now.end()){if(now.size()>1)now.erase(at);}
+    else{if(now.size()>=rows)now.erase(now.begin());now.push_back(i);}
+    for(int j:now)bits|=1<<j;
+    prefs.money=bits;
+}
 }
 // Minutes after midnight in the time zone of the computer. False where the sun does not rise or set.
 static bool sunTimes(double lat,double lon,int year,int month,int day,int zone,int& rise,int& set){
@@ -300,15 +316,16 @@ static void gadget(Canvas& c,int kind){
     case ClockW:clockFace(c,prefs.clockFace);break;
     case MoneyW:{
         card();title(ru(L"Курс валют"),0x30a46c);
-        string home=rates::home();float y=42;int shown=0;
-        for(int i=0;i<int(size(moneyCodes));i++)if(string code=moneyCodes[i];(prefs.money?prefs.money>>i&1:i<4&&code!=home)&&shown<3){
+        const string home=rates::target();float y=42;
+        for(int i:rates::chosen()){
+            const string code=moneyCodes[i];
             double v=rates::convert(1,code,home);wchar_t s[40]{};
             // A cheap currency is easier to read by the hundred.
             int many=isfinite(v)&&v<.1?100:1;
             if(isfinite(v))swprintf(s,40,L"%.2f",v*many);else wcscpy(s,L"—");
             if(!dotted())for(auto p=s;*p;p++)if(*p==L'.')*p=L',';
             c.text((many>1?L"100 ":L"")+wstring(code.begin(),code.end()),{18,y,80,24},14,fg,650);
-            c.text(s,{80,y,82,24},16,fg,600,2);y+=33;shown++;
+            c.text(s,{80,y,82,24},16,fg,600,2);y+=33;
         }
         c.text(ru(L"в ")+wstring(home.begin(),home.end())+(rates::perDollar.empty()?rates::busy?ru(L" • обновление…"):ru(L" • нет связи"):L""),{18,136,146,18},11,soft,500);
         c.text(L"exchangerate-api.com",{18,152,146,16},9.5f,soft,450);

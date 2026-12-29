@@ -54,6 +54,7 @@ struct Pref {
     int iconSize=0,fileSize=73;  // of the dock, 0: by the screen; of the grid of files
     int clockFace=0,loadRows=7;  // the look of the clock, the rows of the computer widget as bits
     int disks=0,money=0;         // chosen drives and currencies as bits, 0: the usual ones
+    int moneyTo=0;               // the currency the others are counted in, from 1. 0: of the region
     unsigned note=0;             // the title of the chosen note as a number, 0: the newest note
     int wallHidden=0;            // built-in backgrounds taken out of the gallery, as bits
     bool zoom=true,hideFull=true,panel=true,widgets=true,dark=false,glass=true,hideTask=true;
@@ -72,7 +73,7 @@ struct Pref {
     static inline shared_ptr<Pref> common; // the values of all monitors, kept beside our own ones
     static int groupOf(const wchar_t* key){
         auto in=[&](initializer_list<const wchar_t*> list){return any_of(list.begin(),list.end(),[&](auto k){return !wcscmp(k,key);});};
-        return !wcsncmp(key,L"Widget",6)||in({L"ClockFace",L"LoadRows",L"Disks",L"Money",L"Note",L"Art"})?screen::OwnWidgets:
+        return !wcsncmp(key,L"Widget",6)||in({L"ClockFace",L"LoadRows",L"Disks",L"Money",L"MoneyTo",L"Note",L"Art"})?screen::OwnWidgets:
             in({L"Wallpaper",L"Backdrop",L"Daylight",L"Picture",L"WeatherWall",L"DailyWall",L"LiveWall",L"MovingWall"})?screen::OwnWall:
             in({L"Side",L"IconSize",L"Zoom",L"AutoHide",L"Panel",L"Bar"})?screen::OwnBar:-1;
     }
@@ -80,7 +81,7 @@ struct Pref {
     // The same groups again: takes them from other settings.
     void take(const Pref& p,int groups){
         if(groups>>screen::OwnWidgets&1){
-            widgets=p.widgets;clockFace=p.clockFace;loadRows=p.loadRows;disks=p.disks;money=p.money;note=p.note;art=p.art;
+            widgets=p.widgets;clockFace=p.clockFace;loadRows=p.loadRows;disks=p.disks;money=p.money;moneyTo=p.moneyTo;note=p.note;art=p.art;
             for(int i=0;i<WidgetKinds;i++){widgetOn[i]=p.widgetOn[i];widgetSize[i]=p.widgetSize[i];widgetX[i]=p.widgetX[i];widgetY[i]=p.widgetY[i];}
         }
         if(groups>>screen::OwnWall&1){wall=p.wall;backdrop=p.backdrop;daylight=p.daylight;for(int f:{WeatherWall,DailyWall,LiveWall,MovingWall})on[f]=p.on[f];}
@@ -101,7 +102,7 @@ struct Pref {
         iconSize=get(L"IconSize",get(L"Compact",0)==1?42:0);if(iconSize)iconSize=clamp(iconSize,32,128);
         fileSize=clamp(get(L"FileSize",73),48,160);clockFace=clamp(get(L"ClockFace",0),0,int(size(clockFaces))-1);
         loadRows=get(L"LoadRows",7)&7;if(!loadRows)loadRows=7;
-        disks=get(L"Disks",0)&0x3ffffff;money=get(L"Money",0)&((1<<size(moneyCodes))-1);note=unsigned(get(L"Note",0));wallHidden=get(L"HiddenWalls",0)&7;
+        disks=get(L"Disks",0)&0x3ffffff;money=get(L"Money",0)&((1<<size(moneyCodes))-1);moneyTo=clamp(get(L"MoneyTo",0),0,int(size(moneyCodes)));note=unsigned(get(L"Note",0));wallHidden=get(L"HiddenWalls",0)&7;
         zoom=get(L"Zoom",1)!=0;hideFull=get(L"HideFull",1)!=0;
         panel=get(L"Panel",1)!=0;widgets=get(L"Widgets",1)!=0;dark=get(L"Dark",0)==1;
         glass=get(L"Glass",1)!=0;hideTask=get(L"HideTask",1)!=0;autoHide=get(L"AutoHide",0)==1;
@@ -158,7 +159,7 @@ struct Pref {
         fprintf(f,"LockScreen=%d\r\nWeatherAsked=%d\r\nDaylight=%d\r\n",lockScreen,asked,daylight);
         fprintf(f,"IslandAlone=%d\r\nIslandFull=%d\r\nIslandCircle=%d\r\n",solo,islandFull,satellite);
         fprintf(f,"Accent=%d\r\nBackdrop=%d\r\nArt=%d\r\nPicture=%ls\r\nArtPicture=%ls\r\nHiddenWalls=%d\r\n",accent,backdrop,art,wallpaper.c_str(),Canvas::artName.c_str(),wallHidden);
-        fprintf(f,"FileSize=%d\r\nClockFace=%d\r\nLoadRows=%d\r\nDisks=%d\r\nMoney=%d\r\nNote=%u\r\n",fileSize,clockFace,loadRows,disks,money,note);
+        fprintf(f,"FileSize=%d\r\nClockFace=%d\r\nLoadRows=%d\r\nDisks=%d\r\nMoney=%d\r\nMoneyTo=%d\r\nNote=%u\r\n",fileSize,clockFace,loadRows,disks,money,moneyTo,note);
         for(int i=0;i<FlagCount;i++)fprintf(f,"%s=%d\r\n",flags[i].key,on[i]);
         for(int i=0;i<4;i++)fprintf(f,"Corner%d=%d\r\n",i,corner[i]);
         fprintf(f,"DockSet=%d\r\nLogo=%d\r\nZone0=%d\r\nZone1=%d\r\nZone2=%d\r\nButtons=",dockSet,logo,zone[0],zone[1],zone[2]);

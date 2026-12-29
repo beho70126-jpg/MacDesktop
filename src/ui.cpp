@@ -1491,6 +1491,23 @@ void noteMenu(){
     POINT p{};screen::pointer(&p);menuOpen=true;int cmd=menu::track(h,p.x,p.y);menuOpen=false;DestroyMenu(h);
     if(cmd>0){prefs.note=cmd==1?0:keys[cmd-2];noteSeen={};}
 }
+// From which currencies the widget counts, or into which one.
+void moneyMenu(bool to){
+    HMENU h=CreatePopupMenu();const auto now=rates::chosen();const string goal=rates::target(),own=rates::home();
+    if(to){menu::add(h,1,(ru(L"По региону: ")+wstring(own.begin(),own.end())).c_str(),0xe774,prefs.moneyTo?0:MF_CHECKED);AppendMenuW(h,MF_SEPARATOR,0,nullptr);}
+    for(int j=0;j<int(size(moneyCodes));j++){
+        const bool on=to?prefs.moneyTo==j+1:find(now.begin(),now.end(),j)!=now.end();
+        menu::add(h,2+j,wstring(moneyCodes[j],moneyCodes[j]+3).c_str(),0xe8c7,on?MF_CHECKED:!to&&moneyCodes[j]==goal?MF_GRAYED:0);
+    }
+    POINT p{};screen::pointer(&p);menuOpen=true;const int cmd=menu::track(h,p.x,p.y);menuOpen=false;DestroyMenu(h);
+    if(cmd<1)return;
+    if(!to)return rates::choose(cmd-2);
+    // The old goal takes the place of the new one in the list, so that no line is lost.
+    const auto old=find(begin(moneyCodes),end(moneyCodes),goal)-begin(moneyCodes);
+    const bool listed=cmd>1&&find(now.begin(),now.end(),cmd-2)!=now.end();
+    if(listed&&old<int(size(moneyCodes))){int bits=0;for(int j:now)bits|=1<<(j==cmd-2?int(old):j);prefs.money=bits;}
+    prefs.moneyTo=cmd-1;
+}
 void switchOwn(unsigned key,int kind);
 void cardMenu(int i){
     static const wchar_t* sizes[]={ru(L"Маленький"),ru(L"Обычный"),ru(L"Большой"),ru(L"Огромный")};
@@ -1511,9 +1528,9 @@ void cardMenu(int i){
     if(i==DiskW){for(auto& d:Gadgets::drives())menu::add(h,60+((d[0]|32)-L'a'),d.substr(0,2).c_str(),0xeda2,Gadgets::wantsDisk(d.c_str())?MF_CHECKED:0);line();}
     if(i==LoadW){for(int j=0;j<3;j++)menu::add(h,90+j,loadNames[j],0xe950,prefs.loadRows>>j&1?MF_CHECKED:0);line();}
     if(i==MoneyW){
-        const bool enough=popcount(unsigned(prefs.money))>2;
-        for(int j=0;j<int(size(moneyCodes));j++){const bool on=prefs.money>>j&1;menu::add(h,100+j,wstring(moneyCodes[j],moneyCodes[j]+3).c_str(),0xe8c7,on?MF_CHECKED:enough?MF_GRAYED:0);}
-        line();
+        wstring from;for(int j:rates::chosen())from+=(from.empty()?L"":L", ")+wstring(moneyCodes[j],moneyCodes[j]+3);
+        const string to=rates::target();
+        menu::add(h,100,(ru(L"Из валюты: ")+from+L"…").c_str(),0xe8c7);menu::add(h,101,(ru(L"В валюту: ")+wstring(to.begin(),to.end())+L"…").c_str(),0xe8ab);line();
     }
     if(i==WorldW){for(int j=0;j<min(3,prefs.zones()+1);j++)menu::add(h,120+j,prefs.zone[j]<0?ru(L"Добавить город…"):zones::cities[prefs.zone[j]].name,0xe909);line();}
     for(int j=0;j<4;j++)menu::add(h,10+j,sizes[j],0xe740,prefs.widgetSize[i]==j?MF_CHECKED:0);
@@ -1540,7 +1557,7 @@ void cardMenu(int i){
     else if(cmd){
         if(cmd==6)noteMenu();
         else if(cmd==45){auto name=addWalls(false);if(name.empty())return;Canvas::artName=name;Canvas::ownEdition++;prefs.art=4;}
-        else if(cmd>=100)prefs.money^=1<<(cmd-100);
+        else if(cmd>=100)moneyMenu(cmd==101);
         else if(cmd>=90){if(prefs.loadRows!=1<<(cmd-90))prefs.loadRows^=1<<(cmd-90);} // the last row stays
         else if(cmd>=60){
             if(!prefs.disks)for(auto& d:Gadgets::drives())prefs.disks|=1<<((d[0]|32)-L'a');

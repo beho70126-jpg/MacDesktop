@@ -288,9 +288,9 @@ static void regression(){
             auto was=today;today.wHour=hour;today.wMinute=hour;prefs.clockFace=face;
             Canvas shot(204,204);shot.begin();{Transform tr(shot,at(12,12));widget(shot,ClockW);}assert(shot.end());today=was;
         }
-        prefs.clockFace=4;prefs.loadRows=5;prefs.disks=6;prefs.money=9;prefs.note=titleKey(L"План");prefs.wallHidden=3;prefs.fileSize=96;
+        prefs.clockFace=4;prefs.loadRows=5;prefs.disks=6;prefs.money=9;prefs.moneyTo=5;prefs.note=titleKey(L"План");prefs.wallHidden=3;prefs.fileSize=96;
         prefs.save();prefs={};prefs.load();
-        assert(prefs.clockFace==4&&prefs.loadRows==5&&prefs.disks==6&&prefs.money==9&&prefs.note==titleKey(L"План")&&prefs.wallHidden==3&&prefs.fileSize==96);
+        assert(prefs.clockFace==4&&prefs.loadRows==5&&prefs.disks==6&&prefs.money==9&&prefs.moneyTo==5&&prefs.note==titleKey(L"План")&&prefs.wallHidden==3&&prefs.fileSize==96);
         {
             notes::Book book;notes::Entry a,b;a.title=L"План";a.changed=1;b.title=L"Новая";b.changed=2;book.items={a,b};
             assert(cardNote(book)==0);prefs.note=0;assert(cardNote(book)==1);
@@ -383,7 +383,11 @@ static void regression(){
         rates::perDollar={{"USD",1},{"EUR",.5},{"RUB",100}};
         assert(to(L"10 usd в eur")==L"-");prefs.on[MoneyNet]=true;
         assert(to(L"10 долларов в евро")==L"5"&&to(L"1000 руб в usd")==L"10"&&to(L"3 eur в rub")==L"600");
-        prefs.on[MoneyNet]=false;rates::perDollar.clear();
+        // The currency widget: three at most, never the one they are counted in, never none.
+    {const Pref was=prefs;prefs.money=0;prefs.moneyTo=3;assert(rates::target()=="RUB"&&(rates::chosen()==vector<int>{0,1,3}));
+    rates::choose(7);assert((rates::chosen()==vector<int>{1,3,7}));rates::choose(3);rates::choose(7);rates::choose(1);assert(rates::chosen()==vector<int>{1});
+    prefs.moneyTo=0;assert(rates::target()==rates::home());prefs=was;}
+    prefs.on[MoneyNet]=false;rates::perDollar.clear();
         assert(webAddress(L"a я&")==L"https://www.google.com/search?q=%61%20%D1%8F%26");
         for(auto& u:units)assert(!*u.other||(unitOf(u.other)&&unitOf(u.other)->kind==u.kind));
         {
