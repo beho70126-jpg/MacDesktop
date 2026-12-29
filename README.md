@@ -1,60 +1,67 @@
 # MacDesktop
 
-Делает рабочий стол Windows 10 и 11 похожим на macOS: док, верхняя панель, Dynamic Island, виджеты, живые обои, свои «Файлы», заметки и калькулятор. Работает поверх Windows. Проводник не заменяется, а при выходе всё возвращается как было.
+A macOS-style desktop for Windows 10 and 11: dock, menu bar, Dynamic Island, widgets, live wallpapers, and its own Files, Notes and Calculator. It runs on top of Windows. Explorer is never replaced, and the usual desktop comes back when you quit.
 
-*A macOS-style desktop for Windows 10 and 11: dock, menu bar, Dynamic Island, widgets and live wallpapers. The interface is available in English, German, Slovak, Ukrainian, Russian and Chinese.*
+![The desktop](docs/desktop.png)
 
-![Рабочий стол](previews/01-desktop.png)
+## Install
 
-## Установка
+Open PowerShell, paste this line and press Enter:
 
-1. Скачайте `MacDesktop-Setup.exe` из раздела [Releases](../../releases/latest).
-2. Выберите язык, режим и папку. Права администратора не нужны.
+```powershell
+irm https://raw.githubusercontent.com/beho70126-jpg/MacDesktop/main/install.ps1 | iex
+```
 
-У программы нет цифровой подписи, поэтому Windows может показать предупреждение SmartScreen. Контрольная сумма лежит рядом, в `SHA256.txt`.
+It downloads the latest installer, checks its SHA-256 sum and opens it. You can read [install.ps1](install.ps1) first.
 
-Нужна Windows 10 (1703 или новее) или Windows 11, 64 бита.
+Or download `MacDesktop-Setup.exe` from [Releases](../../releases/latest) and run it. The program is not signed, so Windows may show a SmartScreen warning. The sum is in `SHA256.txt` next to it.
 
-## Что есть
+Pick a language, a mode and a folder in the installer. Administrator rights are not needed. To update, repair or remove MacDesktop, run the installer again.
 
-- Док только с открытыми и закреплёнными программами, превью окон, автоскрытие.
-- Верхняя панель четырёх видов, пункт управления, значки трея.
-- Меню программ по клавише Win.
-- 15 виджетов, которые можно двигать и менять по размеру.
-- Обои: картинки, GIF и видео. Кадры показывает видеокарта.
-- Несколько мониторов: одинаковые или со своими виджетами, фоном и доком на каждом.
-- Игровой режим: в полноэкранной игре программа уходит с экрана и снижает нагрузку.
+Requires 64-bit Windows 10 (1703 or newer) or Windows 11.
+
+Languages: English, German, Slovak, Ukrainian, Russian, Chinese.
+
+## Features
+
+- A dock with your open and pinned programs, window previews and auto-hide.
+- Four styles of the menu bar, a control centre and the Windows tray icons.
+- An app menu on the Win key.
+- 15 widgets you can move and resize.
+- Wallpapers from pictures, GIFs and videos, played by the graphics card.
+- Several monitors: the same on each, or with their own widgets, background and dock.
+- Game mode: in a full-screen game the interface leaves the screen and uses less of the computer.
 
 | | |
 |---|---|
-| ![Меню программ](previews/21-start-dark.png) | ![Пункт управления](previews/09-controls.png) |
-| ![Виджеты](previews/42-gadgets.png) | ![Dynamic Island](previews/24-island.png) |
-| ![Док справа](previews/02-right.png) | ![Мониторы](previews/64-monitors.png) |
+| ![App menu](docs/start-dark.png) | ![Control centre](docs/controls.png) |
+| ![Widgets](docs/gadgets.png) | ![Dynamic Island](docs/island.png) |
+| ![Dock on the right](docs/right.png) | ![Notes](docs/notes-dark.png) |
 
-Все возможности и ограничения описаны в [README.txt](README.txt), устройство программы в [spec.md](spec.md).
+## If something goes wrong
 
-## Если что-то пошло не так
+Hold Ctrl+Alt+Shift+W for three seconds: MacDesktop closes and removes itself from startup. Other ways are in [RECOVERY.md](RECOVERY.md).
 
-Запустите [Rescue/rescue.bat](Rescue/rescue.bat): он остановит MacDesktop и вернёт панель задач. Подробности в [ВОССТАНОВЛЕНИЕ.txt](ВОССТАНОВЛЕНИЕ.txt).
+## Build
 
-## Сборка
-
-Нужен MSYS2 с набором UCRT64 (`mingw-w64-ucrt-x86_64-gcc`), папка `C:\msys64\ucrt64\bin` должна быть в `PATH`.
+You need MSYS2 with the UCRT64 compiler (`mingw-w64-ucrt-x86_64-gcc`) and `C:\msys64\ucrt64\bin` in `PATH`.
 
 ```powershell
 .\build.ps1
 ```
 
-Готовый файл: `build\MacDesktop.exe`. Тесты: `test-ui.ps1`, `test-windows.ps1`, `test-motion.ps1`, `test-install.ps1`.
+The result is `build\MacDesktop.exe`. The tests are `test-ui.ps1`, `test-windows.ps1`, `test-motion.ps1` and `test-install.ps1`.
 
-## Не проверено
+The full manual ([README.txt](README.txt)) and the design notes ([spec.md](spec.md)) are in Russian.
 
-- Настоящий второй монитор: он проверялся только имитацией.
-- Живая работа на Windows 10.
-- Проверка антивирусом.
+## Not tested yet
 
-## Данные
+- A real second monitor. It was only simulated.
+- Everyday use on a real Windows 10 computer.
+- An antivirus scan.
 
-Погода: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Города: [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+## Credits
 
-Проект не связан с Apple и Microsoft. macOS и Dynamic Island принадлежат Apple, Windows принадлежит Microsoft.
+Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Cities: [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+
+This project is not affiliated with Apple or Microsoft. macOS and Dynamic Island are trademarks of Apple, Windows is a trademark of Microsoft.
