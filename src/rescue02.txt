@@ -1,0 +1,17 @@
+@echo off
+setlocal
+rem MacDesktop 0.2 - independent safe stop for the current user
+if not exist "%LOCALAPPDATA%\MacDesktop" exit /b 0
+echo stop>"%LOCALAPPDATA%\MacDesktop\STOP"
+if errorlevel 1 goto fail
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $k='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; $v=(Get-ItemProperty -LiteralPath $k -Name MacDesktop -ErrorAction SilentlyContinue).MacDesktop; if ($v -ceq ([char]34+$env:LOCALAPPDATA+'\MacDesktop\MacDesktopGuard.exe'+[char]34+' /auto')) {Remove-ItemProperty -LiteralPath $k -Name MacDesktop}; Start-Sleep 2; Get-Process MacDesktop,MacDesktopGuard -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.Path -in @(($env:LOCALAPPDATA+'\MacDesktop\MacDesktop.exe'), ($env:LOCALAPPDATA+'\MacDesktop\MacDesktopGuard.exe')) } | Stop-Process -Force; exit 0"
+if errorlevel 1 goto fail
+rem Recover a taskbar marked by this app, even if both processes have stopped.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $pin='[DllImport('+[char]34+'user32.dll'+[char]34+', CharSet=CharSet.Unicode)]public static extern '; Add-Type -Name Tray -Namespace Rescue -MemberDefinition ($pin+'IntPtr FindWindow(string c,string t);'+$pin+'IntPtr GetProp(IntPtr h,string key);'+$pin+'bool ShowWindowAsync(IntPtr h,int cmd);'+$pin+'IntPtr RemoveProp(IntPtr h,string key);'); $h=[Rescue.Tray]::FindWindow('Shell_TrayWnd',$null); $key='MacDesktop.RestoreTray.02'; if([Rescue.Tray]::GetProp($h,$key) -ne [IntPtr]::Zero){if(![Rescue.Tray]::ShowWindowAsync($h,4)){exit 1}; [void][Rescue.Tray]::RemoveProp($h,$key)}"
+if errorlevel 1 goto fail
+echo Stop requested. Windows Explorer was left running.
+exit /b 0
+:fail
+echo Rescue failed. Check MacDesktop in Task Manager.
+pause
+exit /b 1

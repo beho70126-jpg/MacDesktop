@@ -1,0 +1,26 @@
+# builds and released files live in Releases
+/build/
+/MacDesktop-*/
+*.zip
+*.exe
+/SHA256.txt
+/.claude/
+# pictures of others and working notes
+/references/
+/0*.jpg
+/progress.md
+/plan.md
+/план-100.md
+/Разбор.md
+/ТРЕБОВАНИЯ.md
+/previews/*
+!/previews/01-desktop.png
+!/previews/02-right.png
+!/previews/21-start-dark.png
+!/previews/09-controls.png
+!/previews/24-island.png
+!/previews/42-gadgets.png
+!/previews/32-calculator-dark.png
+!/previews/19-notes-dark.png
+!/previews/64-monitors.png
+!/previews/10-gallery.png

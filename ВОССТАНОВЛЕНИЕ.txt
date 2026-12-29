@@ -1,0 +1,32 @@
+﻿Как вернуть обычную Windows, если MacDesktop мешает
+Сохраните этот текст в телефоне перед включением режима Winlogon.
+
+Проводник в этом режиме остаётся первым в списке запуска. Если MacDesktop пропал или сломался, откроется обычный рабочий стол.
+Начинайте с первого способа. К следующему переходите, только если предыдущий не помог.
+
+1. Держите Ctrl+Alt+Shift+W три секунды. MacDesktop закроется и уберёт себя из запуска.
+
+2. Держите Shift, когда входите в Windows. MacDesktop в этот раз не запустится. В безопасном режиме он тоже не запускается.
+
+3. Нажмите Ctrl+Shift+Esc, затем «Запустить новую задачу», введите:
+   C:\Rescue\rescue.bat
+
+4. Там же введите cmd и выполните две команды:
+   reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f
+   reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v MacDesktop /f
+   Перезагрузите компьютер. Удаляется только ваша личная настройка, общая настройка Windows остаётся: explorer.exe.
+
+5. Если войти не получается совсем. На экране входа держите Shift и выберите «Перезагрузка».
+   Дальше: «Поиск и устранение неисправностей», «Дополнительные параметры», «Командная строка».
+   Если диск зашифрован, Windows попросит ключ BitLocker. Он хранится в учётной записи Microsoft.
+   Найдите букву диска с Windows (бывает не C):
+   dir C:\Users
+   dir D:\Users
+   Подставьте свою букву и имя папки пользователя:
+   reg load HKLM\Repair "C:\Users\ИМЯ\NTUSER.DAT"
+   reg delete "HKLM\Repair\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f
+   reg delete "HKLM\Repair\Software\Microsoft\Windows\CurrentVersion\Run" /v MacDesktop /f
+   reg unload HKLM\Repair
+   Раздел Repair временный, последняя команда его убирает. Перезагрузите компьютер.
+
+Если команда отвечает, что параметр не найден, значит, он уже убран.
