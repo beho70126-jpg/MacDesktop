@@ -9,13 +9,17 @@
     New-Item -ItemType Directory $dir | Out-Null
     $setup = Join-Path $dir 'MacDesktop-Setup.exe'
     $sum = Join-Path $dir 'SHA256.txt'
-    Write-Host 'Downloading MacDesktop...'
-    Invoke-WebRequest "$from/MacDesktop-Setup.exe" -OutFile $setup -UseBasicParsing
-    Invoke-WebRequest "$from/SHA256.txt" -OutFile $sum -UseBasicParsing
-    if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne (Get-Content $sum -Raw).Trim()) {
-        Remove-Item $dir -Recurse -Force
-        throw 'The downloaded file does not match its SHA-256 sum. Nothing was installed.'
+    try {
+        Write-Host 'Downloading MacDesktop...'
+        Invoke-WebRequest "$from/MacDesktop-Setup.exe" -OutFile $setup -UseBasicParsing
+        Invoke-WebRequest "$from/SHA256.txt" -OutFile $sum -UseBasicParsing
+        if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne (Get-Content $sum -Raw).Trim()) {
+            throw 'The downloaded file does not match its SHA-256 sum. Nothing was installed.'
+        }
+        Write-Host 'The file is intact. Opening the installer...'
+        # Not -Wait: that would also wait for MacDesktop itself, which the installer starts.
+        (Start-Process $setup -PassThru).WaitForExit()
+    } finally {
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Write-Host 'The file is intact. Opening the installer...'
-    Start-Process $setup
 }
