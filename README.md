@@ -16,6 +16,8 @@ It downloads the latest installer, checks its SHA-256 sum and opens it. You can 
 
 Or download `MacDesktop-Setup.exe` from [Releases](../../releases/latest) and run it. The program is not signed, so Windows may show a SmartScreen warning. The sum is in `SHA256.txt` next to it.
 
+To try it without installing, download `MacDesktop.exe` from the same page and run it. It is the same file under another name, so the sum is the same.
+
 Pick a language, a mode and a folder in the installer. Administrator rights are not needed. To update, repair or remove MacDesktop, run the installer again.
 
 Requires 64-bit Windows 10 (1703 or newer) or Windows 11.
